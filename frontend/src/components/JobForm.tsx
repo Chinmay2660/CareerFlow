@@ -147,7 +147,7 @@ export default function JobForm({ job, defaultColumnId, onSuccess }: JobFormProp
         }
         return [];
     };
-    const { register, handleSubmit, watch, control, trigger, setValue, formState: { errors, isSubmitting }, } = useForm<JobFormData>({
+    const { register, handleSubmit, watch, control, trigger, setValue, formState: { errors, isSubmitting }, } = useForm<z.input<typeof jobSchema>, unknown, JobFormData>({
         resolver: zodResolver(jobSchema),
         defaultValues: job
             ? {
@@ -742,7 +742,7 @@ export default function JobForm({ job, defaultColumnId, onSuccess }: JobFormProp
                     return (<div key={idx} className="flex items-center justify-between text-sm p-2 rounded bg-background/50">
                         <div className="flex items-center gap-2">
                           <span className="font-medium">{stage.stageName || 'Unknown Stage'}</span>
-                          <span className={`text-xs px-1.5 py-0.5 rounded ${getStatusStyle(stage.status)}`}>
+                          <span className={`text-xs px-1.5 py-0.5 rounded ${getStatusStyle(stage.status ?? "Pending")}`}>
                             {stage.status}
                           </span>
                         </div>

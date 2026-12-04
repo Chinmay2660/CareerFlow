@@ -9,7 +9,8 @@ export const JOB_SOURCE_OPTIONS: { value: JobSource; label: string }[] = [
     { value: 'other', label: 'Other' },
 ];
 
-export function getJobSourceLabel(source?: JobSource): string {
+export function getJobSourceLabel(source?: JobSource, other?: string): string {
     if (!source) return '';
+    if (source === 'other' && other?.trim()) return other.trim();
     return JOB_SOURCE_OPTIONS.find((o) => o.value === source)?.label ?? source;
 }

@@ -1,8 +1,11 @@
 import { useMemo, memo } from 'react';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, Legend } from 'recharts';
+import { useNavigate } from 'react-router-dom';
+import { BarChart3, Megaphone } from 'lucide-react';
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
+import { buildSourceStats } from '../lib/analytics';
 import { useColumns } from '../hooks/useColumns';
 import { useJobs } from '../hooks/useJobs';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
+import { DashCard } from './DashCard';
 const FALLBACK_COLORS = ['#14b8a6', '#3b82f6', '#8b5cf6', '#ec4899', '#f97316', '#eab308', '#22c55e', '#ef4444'];
 const CustomTooltip = ({ active, payload, label }: any) => {
     if (active && payload && payload.length) {
@@ -18,6 +21,7 @@ const CustomTooltip = ({ active, payload, label }: any) => {
 function JobStageCharts() {
     const { columns = [] } = useColumns();
     const { jobs = [] } = useJobs();
+    const navigate = useNavigate();
     const colorMap = useMemo(() => {
         if (!Array.isArray(columns))
             return new Map();
@@ -56,26 +60,18 @@ function JobStageCharts() {
         })
             .filter((item) => item !== null);
     }, [columns, jobs, colorMap]);
-    const pieData = useMemo(() => {
-        return chartData.filter((item) => item.count > 0);
-    }, [chartData]);
-    const totalJobs = jobs.length;
-    return (<div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 mb-6">
+    const sources = useMemo(() => buildSourceStats(jobs), [jobs]);
+    return (<>
       
-      <Card>
-        <CardHeader className="pb-2 sm:pb-4">
-          <CardTitle className="text-base sm:text-lg">Jobs by Stage</CardTitle>
-          <CardDescription className="text-xs sm:text-sm">Distribution of jobs across stages</CardDescription>
-        </CardHeader>
-        <CardContent className="px-2 sm:px-6">
+      <DashCard span="lg:col-span-12 xl:col-span-8" title="Reached each stage" description="Applications that got this far · click to open the board" tone="teal" icon={<BarChart3 className="h-5 w-5"/>}>
           <div className="h-[220px] sm:h-[300px]">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData} margin={{ top: 5, right: 10, left: -15, bottom: 50 }} style={{ outline: 'none' }} tabIndex={-1}>
                 <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--muted))" opacity={0.3}/>
-                <XAxis dataKey="name" tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 10 }} angle={-45} textAnchor="end" height={60} interval={0} axisLine={false} tickLine={false}/>
-                <YAxis tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 10 }} stroke="hsl(var(--muted))" allowDecimals={false} axisLine={false} tickLine={false} width={30}/>
+                <XAxis dataKey="name" tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 12 }} angle={-45} textAnchor="end" height={60} interval={0} axisLine={false} tickLine={false}/>
+                <YAxis tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 12 }} stroke="hsl(var(--muted))" allowDecimals={false} axisLine={false} tickLine={false} width={30}/>
                 <Tooltip content={<CustomTooltip />}/>
-                <Bar dataKey="count" radius={[6, 6, 0, 0]}>
+                <Bar dataKey="count" radius={[6, 6, 0, 0]} cursor="pointer" onClick={() => navigate('/dashboard/board')}>
                   {chartData.map((entry, index) => {
             if (!entry)
                 return null;
@@ -85,62 +81,22 @@ function JobStageCharts() {
               </BarChart>
             </ResponsiveContainer>
           </div>
-        </CardContent>
-      </Card>
+        </DashCard>
 
       
-      <Card>
-        <CardHeader className="pb-2 sm:pb-4">
-          <CardTitle className="text-base sm:text-lg">Stage Distribution</CardTitle>
-          <CardDescription className="text-xs sm:text-sm">Percentage of jobs in each stage</CardDescription>
-        </CardHeader>
-        <CardContent className="px-2 sm:px-6">
-          {pieData.length > 0 ? (<div className="h-[220px] sm:h-[300px]">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart style={{ outline: 'none' }} tabIndex={-1}>
-                  <Pie data={pieData} cx="50%" cy="45%" labelLine={false} label={({ name, percent }) => {
-                if (!percent || percent < 0.08)
-                    return '';
-                return `${(percent * 100).toFixed(0)}%`;
-            }} outerRadius="70%" innerRadius="25%" fill="#8884d8" dataKey="count" paddingAngle={2}>
-                    {pieData.map((entry, index) => (<Cell key={`cell-${index}`} fill={entry.color || FALLBACK_COLORS[index % FALLBACK_COLORS.length]}/>))}
-                  </Pie>
-                  <Tooltip content={<CustomTooltip />}/>
-                  <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '8px' }} formatter={(value) => <span style={{ color: 'hsl(var(--foreground))' }}>{value}</span>}/>
-                </PieChart>
-              </ResponsiveContainer>
-            </div>) : (<div className="flex items-center justify-center h-[220px] sm:h-[300px] text-muted-foreground text-sm">
-              No jobs to display
-            </div>)}
-        </CardContent>
-      </Card>
+      <DashCard span="lg:col-span-12 xl:col-span-4" title="Replies by source" description="Which channel gets answers" tone="violet" icon={<Megaphone className="h-5 w-5"/>}>
+          {sources.length === 0 ? (<p className="py-10 text-center text-sm text-muted-foreground">Add a source to your applications to compare channels.</p>) : (
+            <ul className="space-y-4">
+              {sources.map((r) => (<li key={r.source}>
+                  <div className="mb-1 flex items-baseline justify-between gap-2 text-sm">
+                    <span className="font-medium">{r.source}</span>
+                    <span className="tabular-nums text-muted-foreground"><span className="font-semibold text-foreground">{r.rate}%</span> replied · {r.replies}/{r.total}{r.offers > 0 ? ` · ${r.offers} offer${r.offers > 1 ? 's' : ''}` : ''}</span>
+                  </div>
+                  <div className="h-2 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-violet-500" style={{ width: `${r.rate}%` }} /></div>
+                </li>))}
+            </ul>)}
+        </DashCard>
 
-      
-      <Card className="lg:col-span-2">
-        <CardHeader>
-          <CardTitle>Summary Statistics</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 sm:gap-4">
-            <div className="text-center p-4 bg-muted/50 rounded-lg">
-              <div className="text-2xl font-bold text-primary">{totalJobs}</div>
-              <div className="text-sm text-muted-foreground mt-1">Total Jobs</div>
-            </div>
-            {chartData.map((item, index) => {
-            const percentage = totalJobs > 0 ? Math.round((item.count / totalJobs) * 100) : 0;
-            return (<div key={item.name} className="text-center p-4 bg-muted/50 rounded-lg">
-                  <div className="text-2xl font-bold" style={{ color: item.color || FALLBACK_COLORS[index % FALLBACK_COLORS.length] }}>
-                    {item.count}
-                  </div>
-                  <div className="text-xs text-muted-foreground">
-                    {percentage}% of total
-                  </div>
-                  <div className="text-sm text-muted-foreground mt-1">{item.name}</div>
-                </div>);
-        })}
-          </div>
-        </CardContent>
-      </Card>
-    </div>);
+    </>);
 }
 export default memo(JobStageCharts);

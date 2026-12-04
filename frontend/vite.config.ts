@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { readFileSync, writeFileSync } from 'node:fs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 function reactRefreshGetRefreshRegShim(): Plugin {
     return {
@@ -24,8 +25,20 @@ function reactRefreshGetRefreshRegShim(): Plugin {
         },
     };
 }
+/** Stamps every build into sw.js so each deploy gets fresh caches and the old ones are deleted on activate. */
+function swBuildId(): Plugin {
+    return {
+        name: 'sw-build-id',
+        apply: 'build',
+        closeBundle() {
+            const file = path.resolve(__dirname, 'dist/sw.js');
+            try { writeFileSync(file, readFileSync(file, 'utf8').replace('__BUILD_ID__', Date.now().toString(36))); }
+            catch { /* no sw.js in this build */ }
+        },
+    };
+}
 export default defineConfig(({ command }) => ({
-    plugins: [react(), reactRefreshGetRefreshRegShim()],
+    plugins: [react(), reactRefreshGetRefreshRegShim(), swBuildId()],
     resolve: {
         dedupe: ['react', 'react-dom'],
         alias: {
@@ -59,8 +72,6 @@ export default defineConfig(({ command }) => ({
                         return 'recharts-vendor';
                     if (id.includes('node_modules/react-big-calendar'))
                         return 'rbc-vendor';
-                    if (id.includes('node_modules/react-markdown'))
-                        return 'markdown-vendor';
                     if (id.includes('node_modules/@dnd-kit'))
                         return 'dnd-vendor';
                     if (id.includes('node_modules/date-fns'))

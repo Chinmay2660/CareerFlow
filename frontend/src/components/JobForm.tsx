@@ -1,6 +1,7 @@
+import { cn } from '@/lib/utils';
 import { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import { useForm, Controller, useFieldArray } from 'react-hook-form';
+import { useForm, Controller, useFieldArray, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { toast } from 'sonner';
@@ -10,22 +11,24 @@ import { useResumes } from '../hooks/useResumes';
 import { useColumns } from '../hooks/useColumns';
 import { useHrContacts } from '../hooks/useHrContacts';
 import { Button } from './ui/button';
+import { Disclosure } from './ui/disclosure';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
 import { Textarea } from './ui/textarea';
 import { Select } from './ui/select';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from './ui/dialog';
-import { Stepper } from './ui/stepper';
-import TagSelect from './TagSelect';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, useDialogDirty } from './ui/dialog';
 import AddStageDialog from './AddStageDialog';
 import { HrContactRecord, Job } from '../types';
 import { formatHrContactCompanyDisplay } from '../lib/hrContactDisplay';
 import { filterHrDirectoryContacts } from '../lib/hrContactFilter';
 import { JOB_SOURCE_OPTIONS } from '../lib/jobSources';
+import { currencySymbol } from '../lib/money';
+import { CLOSE_REASONS, getEditableOutcome } from '../lib/jobOutcome';
+import { getOfferColumnIds } from '../lib/jobFilters';
 import StageTimeline from './StageTimeline';
 import { format } from 'date-fns';
-import ReactMarkdown from 'react-markdown';
-import { Trash2, ChevronLeft, ChevronRight, Plus, X, Search } from 'lucide-react';
+import ReactMarkdown from './Markdown';
+import { Check, Trash2, ChevronLeft, ChevronRight, ChevronUp, ChevronDown, Plus, X, Search } from 'lucide-react';
 import { isValidPhoneInput, normalizePhoneDigits } from '../lib/phoneNormalize';
 const optionalNumber = z.preprocess((val) => {
     if (val === undefined || val === null || val === '' || (typeof val === 'number' && isNaN(val))) {
@@ -73,9 +76,9 @@ const jobSchema = z.object({
     companyName: z.string().min(1, 'Company name is required'),
     role: z.string().min(1, 'Role is required'),
     jobUrl: z.string().url().optional().or(z.literal('')),
-    location: z.string().min(1, 'Location is required'),
-    tags: z.array(z.string()).default([]),
+    location: z.string().default(''),
     ctcMin: optionalNumber,
+    expectedCtc: optionalNumber,
     ctcMax: optionalNumber,
     compensationFixed: optionalNumber,
     compensationVariables: optionalNumber,
@@ -87,9 +90,17 @@ const jobSchema = z.object({
     resumeVersion: z.string().optional(),
     notesMarkdown: z.string().optional(),
     appliedDate: z.string().min(1, 'Applied date is required'),
-    lastWorkingDay: z.string().optional(),
     nextActionDate: z.string().optional(),
-    jobSource: z.enum(['linkedin', 'referral', 'recruiter', 'company_site', 'job_board', 'other']).optional(),
+    jobSource: z.enum(['linkedin', 'referral', 'recruiter', 'company_site', 'job_board', 'other']).or(z.literal('')).optional(),
+    jobSourceOther: z.string().optional(),
+    priority: z.enum(['high', 'medium', 'low']).or(z.literal('')).optional(),
+    outcome: z.enum(['open', 'offer', 'accepted', 'closed']).default('open'),
+    jobType: z.enum(['full_time', 'part_time', 'contract', 'internship']).or(z.literal('')).optional(),
+    deadline: z.string().optional(),
+    offerDeadline: z.string().optional(),
+    currency: z.string().default('INR'),
+    payPeriod: z.enum(['yearly', 'monthly']).default('yearly'),
+    closeReason: z.string().optional(),
     interviewStages: z.array(interviewStageSchema).min(1, 'At least one interview stage is required'),
     hrContacts: z.array(hrContactSchema).default([]),
 }).refine((data) => {
@@ -108,20 +119,20 @@ interface JobFormProps {
     job?: Job;
     defaultColumnId?: string;
     onSuccess?: () => void;
+    /** 'page' when the form lives on its own route (sticky footer sticks to the viewport instead of a dialog edge) */
+    layout?: 'dialog' | 'page';
+    onDirtyChange?: (dirty: boolean) => void;
 }
-export default function JobForm({ job, defaultColumnId, onSuccess }: JobFormProps) {
+export default function JobForm({ job, defaultColumnId, onSuccess, layout = 'dialog', onDirtyChange }: JobFormProps) {
     const { createJob, updateJob, deleteJob } = useJobs();
     const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
-    const [currentStep, setCurrentStep] = useState(0);
     const [isAddStageOpen, setIsAddStageOpen] = useState(false);
-    const [isDateEditOpen, setIsDateEditOpen] = useState(false);
-    const [editingStageIndex, setEditingStageIndex] = useState<number | null>(null);
-    const [editingStageDate, setEditingStageDate] = useState('');
     const { resumes = [] } = useResumes();
     const { columns = [] } = useColumns();
     const { hrContacts = [], isLoading: hrDirectoryLoading } = useHrContacts();
     const queryClient = useQueryClient();
-    const [hrDirectorySearch, setHrDirectorySearch] = useState<Record<number, string>>({});
+    const [hrSearch, setHrSearch] = useState('');
+    const [hrOpen, setHrOpen] = useState(false);
     const appliedColumn = columns.find((col) => col.title.toLowerCase() === 'applied');
     const defaultAppliedColumnId = defaultColumnId || appliedColumn?._id || '';
     const sortedColumns = [...columns].sort((a, b) => a.order - b.order);
@@ -147,7 +158,7 @@ export default function JobForm({ job, defaultColumnId, onSuccess }: JobFormProp
         }
         return [];
     };
-    const { register, handleSubmit, watch, control, trigger, setValue, formState: { errors, isSubmitting }, } = useForm<z.input<typeof jobSchema>, unknown, JobFormData>({
+    const { register, handleSubmit, control, trigger, setValue, reset, getValues, formState: { errors, isSubmitting, isDirty }, } = useForm<z.input<typeof jobSchema>, unknown, JobFormData>({
         resolver: zodResolver(jobSchema),
         defaultValues: job
             ? {
@@ -155,8 +166,8 @@ export default function JobForm({ job, defaultColumnId, onSuccess }: JobFormProp
                 role: job.role,
                 jobUrl: job.jobUrl || '',
                 location: job.location || '',
-                tags: job.tags || [],
                 ctcMin: job.ctcMin,
+                expectedCtc: job.expectedCtc ?? undefined,
                 ctcMax: job.ctcMax,
                 compensationFixed: job.compensationFixed,
                 compensationVariables: job.compensationVariables,
@@ -170,21 +181,29 @@ export default function JobForm({ job, defaultColumnId, onSuccess }: JobFormProp
                 appliedDate: job.appliedDate
                     ? format(new Date(job.appliedDate), 'yyyy-MM-dd')
                     : '',
-                lastWorkingDay: job.lastWorkingDay
-                    ? format(new Date(job.lastWorkingDay), 'yyyy-MM-dd')
-                    : '',
                 nextActionDate: job.nextActionDate
                     ? format(new Date(job.nextActionDate), 'yyyy-MM-dd')
                     : '',
                 jobSource: job.jobSource,
+                jobSourceOther: job.jobSourceOther ?? '',
+                priority: job.priority ?? '',
+                jobType: job.jobType ?? '',
+                deadline: job.deadline ? format(new Date(job.deadline), 'yyyy-MM-dd') : '',
+                offerDeadline: job.offerDeadline ? format(new Date(job.offerDeadline), 'yyyy-MM-dd') : '',
+                currency: job.currency ?? 'INR',
+                payPeriod: job.payPeriod ?? 'yearly',
+                outcome: getEditableOutcome(job, getOfferColumnIds(columns)).outcome,
+                closeReason: getEditableOutcome(job, getOfferColumnIds(columns)).closeReason,
                 interviewStages: getDefaultInterviewStages(),
                 hrContacts: job.hrContacts || [],
             }
             : {
-                tags: [],
                 interviewStages: getDefaultInterviewStages(),
                 hrContacts: [],
                 appliedDate: format(new Date(), 'yyyy-MM-dd'),
+                outcome: 'open' as const,
+                currency: 'INR',
+                payPeriod: 'yearly' as const,
             },
     });
     const { fields: hrContactFields, append: appendHRContact, remove: removeHRContact } = useFieldArray({
@@ -195,9 +214,26 @@ export default function JobForm({ job, defaultColumnId, onSuccess }: JobFormProp
         control,
         name: 'interviewStages',
     });
-    const notesValue = watch('notesMarkdown');
-    const interviewStages = watch('interviewStages') || [];
-    const appliedDateValue = watch('appliedDate');
+    const sourceValue = useWatch({ control, name: 'jobSource' });
+    const typedCompany = useWatch({ control, name: 'companyName' });
+    const typedRole = useWatch({ control, name: 'role' });
+    // Creating: only warn once something meaningful is typed (defaults and hidden fields don't count)
+    const formDirty = job ? isDirty : !!(typedCompany?.trim() || typedRole?.trim());
+    useDialogDirty(formDirty);
+    useEffect(() => { onDirtyChange?.(formDirty); }, [formDirty, onDirtyChange]);
+    const notesValue = useWatch({ control, name: 'notesMarkdown' });
+    const outcomeValue = useWatch({ control, name: 'outcome' });
+    const currencyCode = useWatch({ control, name: 'currency' }) ?? 'INR';
+    const sym = currencySymbol(currencyCode);
+    const filteredDirectory = filterHrDirectoryContacts(hrContacts, hrSearch);
+    const addFromDirectory = (c: HrContactRecord) => {
+        appendHRContact({ hrContactId: c._id, name: c.hrName ?? '', phone: normalizePhoneDigits(c.phone ?? '').slice(0, 10), email: c.email ?? '' });
+        setHrSearch('');
+        setHrOpen(false);
+    };
+    const interviewStages = useWatch({ control, name: 'interviewStages' }) || [];
+    const appliedDateValue = useWatch({ control, name: 'appliedDate' });
+    const [askedFixed, askedVar, askedRsu, offFixed, offVar, offRsu] = useWatch({ control, name: ['compensationFixed', 'compensationVariables', 'compensationRSU', 'offeredCompensationFixed', 'offeredCompensationVariables', 'offeredCompensationRSU'] });
     const isUpdatingRef = useRef(false);
     const appliedStageIndex = interviewStages.findIndex(s => s.stageName?.toLowerCase() === 'applied');
     const appliedStageDate = appliedStageIndex >= 0 ? interviewStages[appliedStageIndex]?.date : '';
@@ -227,7 +263,6 @@ export default function JobForm({ job, defaultColumnId, onSuccess }: JobFormProp
     };
     const currentColumnId = getFurthestStageId();
     const selectedColumn = columns.find((col) => col._id === currentColumnId);
-    const isRecruiterCall = selectedColumn?.title.toLowerCase().includes('recruiter') || selectedColumn?.title.toLowerCase().includes('call');
     const isOfferStage = selectedColumn?.title === 'Offer';
     const handleAddStage = (stageId: string) => {
         const column = columns.find(c => c._id === stageId);
@@ -250,9 +285,6 @@ export default function JobForm({ job, defaultColumnId, onSuccess }: JobFormProp
             moveStage(index, index - 1);
             const stages = [...interviewStages];
             stages.forEach((s, i) => setValue(`interviewStages.${i}.order`, i));
-            setEditingStageIndex(index - 1);
-            setEditingStageDate(interviewStages[index]?.date || format(new Date(), 'yyyy-MM-dd'));
-            setIsDateEditOpen(true);
         }
     };
     const handleMoveDown = (index: number) => {
@@ -260,47 +292,20 @@ export default function JobForm({ job, defaultColumnId, onSuccess }: JobFormProp
             moveStage(index, index + 1);
             const stages = [...interviewStages];
             stages.forEach((s, i) => setValue(`interviewStages.${i}.order`, i));
-            setEditingStageIndex(index + 1);
-            setEditingStageDate(interviewStages[index]?.date || format(new Date(), 'yyyy-MM-dd'));
-            setIsDateEditOpen(true);
         }
     };
-    const handleSaveStageDate = () => {
-        if (editingStageIndex !== null) {
-            setValue(`interviewStages.${editingStageIndex}.date`, editingStageDate);
-            setIsDateEditOpen(false);
-            setEditingStageIndex(null);
-            setEditingStageDate('');
-        }
-    };
+    // Adding a job walks through the sections one at a time; editing shows them all on one page.
+    const wizard = true; // adding and editing use the same stepped form (editing arrives pre-filled)
+    const [step, setStep] = useState(0);
+    const showStep = (n: number) => !wizard || step === n;
+    const isEdit = true;
     const steps = [
-        { label: 'Basic Details' },
-        { label: 'Interview Stages' },
-        { label: 'HR Contacts' },
-        { label: 'Compensation' },
-        { label: 'Additional' },
+        { label: 'Basics', hint: 'Who is hiring, for what, and how you found it.' },
+        { label: 'Stages', hint: 'Where this application starts and how it will progress.' },
+        { label: 'Recruiter', hint: 'Who you are talking to. Pick a saved contact or add one.' },
+        { label: 'Pay', hint: 'What you are asking for. Offer details come later.' },
+        { label: 'More', hint: 'Dates, resume and notes.' },
     ];
-    const stepFields: Record<number, (keyof JobFormData)[]> = {
-        0: ['companyName', 'role', 'location'],
-        1: ['interviewStages'],
-        2: [],
-        3: [],
-        4: ['appliedDate'],
-    };
-    const handleNext = async (e?: React.MouseEvent<HTMLButtonElement>) => {
-        e?.preventDefault();
-        e?.stopPropagation();
-        const fieldsToValidate = stepFields[currentStep] || [];
-        const isValid = fieldsToValidate.length === 0 || await trigger(fieldsToValidate);
-        if (isValid) {
-            setCurrentStep((prev) => Math.min(prev + 1, steps.length - 1));
-        }
-    };
-    const handlePrevious = (e?: React.MouseEvent<HTMLButtonElement>) => {
-        e?.preventDefault();
-        e?.stopPropagation();
-        setCurrentStep((prev) => Math.max(prev - 1, 0));
-    };
     const safeNumber = (value: number | undefined | null): number | undefined => {
         if (value === undefined || value === null || (typeof value === 'number' && isNaN(value))) {
             return undefined;
@@ -311,7 +316,8 @@ export default function JobForm({ job, defaultColumnId, onSuccess }: JobFormProp
         const num = Number(value);
         return isNaN(num) ? undefined : num;
     };
-    const onSubmit = async (data: JobFormData) => {
+    const onSubmit = async (data: JobFormData, event?: React.BaseSyntheticEvent) => {
+        const another = (event?.nativeEvent as SubmitEvent | undefined)?.submitter?.getAttribute('value') === 'another';
         const filteredHRContacts = (data.hrContacts || []).filter((contact) => contact.name || contact.phone || contact.email);
         const sortedStages = [...(data.interviewStages || [])].sort((a, b) => a.order - b.order);
         const columnId = sortedStages.length > 0 ? sortedStages[sortedStages.length - 1].stageId : '';
@@ -330,6 +336,7 @@ export default function JobForm({ job, defaultColumnId, onSuccess }: JobFormProp
             interviewStages: processedStages,
             jobUrl: data.jobUrl || undefined,
             ctcMin: safeNumber(data.ctcMin),
+            expectedCtc: safeNumber(data.expectedCtc) ?? null,
             ctcMax: safeNumber(data.ctcMax),
             compensationFixed: safeNumber(data.compensationFixed),
             compensationVariables: safeNumber(data.compensationVariables),
@@ -339,9 +346,17 @@ export default function JobForm({ job, defaultColumnId, onSuccess }: JobFormProp
             offeredCompensationVariables: safeNumber(data.offeredCompensationVariables),
             offeredCompensationRSU: safeNumber(data.offeredCompensationRSU),
             appliedDate: data.appliedDate ? new Date(data.appliedDate).toISOString() : undefined,
-            lastWorkingDay: data.lastWorkingDay ? new Date(data.lastWorkingDay).toISOString() : undefined,
             nextActionDate: data.nextActionDate ? new Date(data.nextActionDate).toISOString() : undefined,
-            jobSource: data.jobSource,
+            jobSource: data.jobSource || undefined,
+            jobSourceOther: data.jobSource === 'other' ? (data.jobSourceOther?.trim() ?? '') : '',
+            priority: data.priority ?? '',
+            outcome: data.outcome,
+            jobType: data.jobType ?? '',
+            deadline: data.deadline ? new Date(data.deadline).toISOString() : null,
+            offerDeadline: data.offerDeadline ? new Date(data.offerDeadline).toISOString() : null,
+            currency: data.currency,
+            payPeriod: data.payPeriod,
+            closeReason: data.outcome === 'closed' ? (data.closeReason || 'Other') : null,
             hrContacts: filteredHRContacts,
         };
         try {
@@ -361,6 +376,13 @@ export default function JobForm({ job, defaultColumnId, onSuccess }: JobFormProp
             else {
                 createJob(jobData, {
                     onSuccess: () => {
+                        if (another) {
+                            // keep the date and column, clear the rest for the next application
+                            const keep = getValues('appliedDate');
+                            reset({ ...getValues(), companyName: '', role: '', jobUrl: '', location: '', jobSource: undefined, nextActionDate: '', appliedDate: keep });
+                            requestAnimationFrame(() => document.getElementById('companyName')?.focus());
+                            return;
+                        }
                         onSuccess?.();
                     },
                     onError: (error: any) => {
@@ -379,26 +401,38 @@ export default function JobForm({ job, defaultColumnId, onSuccess }: JobFormProp
             });
         }
     };
+    const lastStep = steps.length - 1;
+    // A problem on a step you are not looking at: jump there and say what it is
+    const stepOfField = (name: string) => ['companyName', 'role', 'jobUrl', 'location', 'jobType', 'jobSource', 'jobSourceOther'].includes(name) ? 0
+        : name === 'interviewStages' ? 1 : name === 'hrContacts' ? 2
+        : /ctc|compensation|offered|payPeriod/i.test(name) ? 3 : 4;
+    const onInvalid = (errs: Record<string, { message?: string } | undefined>) => {
+        const [name, err] = Object.entries(errs)[0] ?? [];
+        if (!name) return;
+        if (wizard) setStep(stepOfField(name));
+        toast.error('Please fix this before saving', { description: err?.message ?? `Check the ${name} field` });
+    };
+    const goNext = async () => {
+        // the first step needs a company and a role before moving on
+        if (step === 0 && !(await trigger(['companyName', 'role']))) return;
+        setStep((n) => Math.min(lastStep, n + 1));
+    };
     return (<>
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
+    <form onSubmit={(e) => { if (!job && step < lastStep) { e.preventDefault(); void goNext(); return; } void handleSubmit(onSubmit, onInvalid)(e); }} className="flex flex-1 flex-col gap-6">
+      {wizard && (<ol className="flex items-center" aria-label={job ? 'Edit job steps' : 'Add job steps'}>
+          {steps.map((st, i) => (<li key={st.label} className={cn('flex items-center', i < lastStep && 'flex-1')}>
+              <button type="button" onClick={() => { if (job || i <= step) setStep(i); }} aria-current={i === step ? 'step' : undefined} disabled={!job && i > step}
+                className="group flex items-center gap-2 disabled:cursor-default">
+                <span className={cn('flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 text-xs font-semibold transition-colors', i < step ? 'border-teal-600 bg-teal-600 text-white' : i === step ? 'border-teal-600 text-teal-700 dark:text-teal-300' : 'border-slate-300 text-slate-400 dark:border-slate-600')}>{i < step ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : i + 1}</span>
+                <span className={cn('hidden text-sm font-medium', i === step && 'inline', i === step ? 'text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400')}>{st.label}</span>
+              </button>
+              {i < lastStep && <span className={cn('mx-3 h-px flex-1', i < step ? 'bg-teal-600' : 'bg-slate-200 dark:bg-slate-700')} aria-hidden />}
+            </li>))}
+        </ol>)}
       
-      <div className="mb-6">
-        <Stepper steps={steps} currentStep={currentStep} onStepClick={async (step) => {
-            if (step <= currentStep) {
-                setCurrentStep(step);
-            }
-            else {
-                const fieldsToValidate = stepFields[currentStep] || [];
-                const isValid = fieldsToValidate.length === 0 || await trigger(fieldsToValidate);
-                if (isValid) {
-                    setCurrentStep(step);
-                }
-            }
-        }}/>
-      </div>
 
       
-      {currentStep === 0 && (<div className="space-y-4">
+      {showStep(0) && (<div className="space-y-4">{isEdit && (wizard ? <div><h3 className="text-lg font-semibold">{steps[0].label}</h3><p className="text-sm text-slate-500 dark:text-slate-400">{steps[0].hint}</p></div> : <h3 className="border-b pb-1.5 text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">{steps[0].label}</h3>)}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <Label htmlFor="companyName">Company Name *</Label>
@@ -420,7 +454,7 @@ export default function JobForm({ job, defaultColumnId, onSuccess }: JobFormProp
           <Input id="jobUrl" {...register('jobUrl')} type="url"/>
         </div>
         <div>
-          <Label htmlFor="location">Location *</Label>
+          <Label htmlFor="location">Location</Label>
           <Input id="location" {...register('location')} className={errors.location ? 'border-destructive' : ''} placeholder="e.g., San Francisco, CA or Remote"/>
           {errors.location && (<p className="text-sm text-destructive mt-1">
               {errors.location.message}
@@ -428,9 +462,18 @@ export default function JobForm({ job, defaultColumnId, onSuccess }: JobFormProp
         </div>
       </div>
 
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+
           <div>
-            <Label htmlFor="tags">Tags</Label>
-            <Controller name="tags" control={control} render={({ field }) => (<TagSelect value={field.value || []} onChange={field.onChange} placeholder="Click to select tags"/>)}/>
+            <Label htmlFor="jobType">Job type</Label>
+            <Select id="jobType" {...register('jobType')}>
+              <option value="">Not specified</option>
+              <option value="full_time">Full-time</option>
+              <option value="part_time">Part-time</option>
+              <option value="contract">Contract</option>
+              <option value="internship">Internship</option>
+            </Select>
           </div>
 
           <div>
@@ -441,12 +484,13 @@ export default function JobForm({ job, defaultColumnId, onSuccess }: JobFormProp
                 <option key={opt.value} value={opt.value}>{opt.label}</option>
               ))}
             </Select>
+            {sourceValue === 'other' && (<Input id="jobSourceOther" {...register('jobSourceOther')} placeholder="Where did you find it? e.g. Telegram group, college portal" maxLength={80} className="mt-2" aria-label="Other job source" autoComplete="off"/>)}
           </div>
-
+          </div>
         </div>)}
 
       
-      {currentStep === 1 && (<div className="space-y-4">
+      {showStep(1) && (<div className={cn(!wizard && "border-t pt-5", "space-y-4")}>
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-lg font-semibold">Interview Stages</h3>
@@ -477,36 +521,26 @@ export default function JobForm({ job, defaultColumnId, onSuccess }: JobFormProp
               {interviewStageFields.map((field, index) => {
                     const column = columns.find(c => c._id === field.stageId);
                     const isAppliedStage = field.stageName?.toLowerCase() === 'applied';
-                    return (<div key={field.id} className="p-3 border rounded-lg bg-muted/30 space-y-3" style={{ borderLeftWidth: 4, borderLeftColor: column?.color || '#14b8a6' }}>
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        
-                        {!isAppliedStage ? (<div className="flex flex-col gap-0.5">
-                            <button type="button" onClick={() => handleMoveUp(index)} disabled={index === 0 || interviewStageFields[index - 1]?.stageName?.toLowerCase() === 'applied'} className="p-0.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 disabled:opacity-30">
-                              <ChevronLeft className="w-4 h-4 rotate-90"/>
-                            </button>
-                            <button type="button" onClick={() => handleMoveDown(index)} disabled={index === interviewStageFields.length - 1} className="p-0.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 disabled:opacity-30">
-                              <ChevronRight className="w-4 h-4 rotate-90"/>
-                            </button>
-                          </div>) : (<div className="w-5"/>)}
-                        <span className="px-2 py-1 text-sm font-medium rounded text-white" style={{ backgroundColor: column?.color || '#14b8a6' }}>
+                    return (<div key={field.id} className="rounded-lg bg-muted/30 p-3" style={{ borderLeftWidth: 4, borderLeftColor: column?.color || '#14b8a6' }}>
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span className="rounded-md px-2.5 py-1 text-sm font-medium text-white" style={{ backgroundColor: column?.color || '#14b8a6' }}>
                           {field.stageName || column?.title || 'Unknown'}
                         </span>
+                        <span className="text-xs text-slate-500 dark:text-slate-400">Step {index + 1}</span>
                       </div>
-                      <Button type="button" variant="ghost" size="sm" onClick={() => removeStage(index)} disabled={interviewStageFields.length === 1} className="h-7 w-7 p-0 text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20">
-                        <X className="w-4 h-4"/>
-                      </Button>
-                    </div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <div className="min-w-0">
-                        <Label className="text-xs">Status</Label>
-                        <Select {...register(`interviewStages.${index}.status`)} className="min-h-[36px] py-1.5 text-sm">
-                          {INTERVIEW_STAGE_STATUSES.map(status => (<option key={status} value={status}>{status}</option>))}
-                        </Select>
-                      </div>
-                      <div className="min-w-0">
-                        <Label className="text-xs">Date</Label>
-                        <Input type="date" {...register(`interviewStages.${index}.date`)} className="h-[36px] py-1.5 text-sm"/>
+                      <div className="flex shrink-0 items-center gap-1">
+                        {!isAppliedStage && (<>
+                          <button type="button" aria-label="Move stage up" onClick={() => handleMoveUp(index)} disabled={index === 0 || interviewStageFields[index - 1]?.stageName?.toLowerCase() === 'applied'} className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-35 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800">
+                            <ChevronUp className="h-4 w-4"/>
+                          </button>
+                          <button type="button" aria-label="Move stage down" onClick={() => handleMoveDown(index)} disabled={index === interviewStageFields.length - 1} className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-35 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800">
+                            <ChevronDown className="h-4 w-4"/>
+                          </button>
+                        </>)}
+                        {!isAppliedStage && (                        <button type="button" aria-label="Remove stage" onClick={() => removeStage(index)} disabled={interviewStageFields.length === 1} className="flex h-9 w-9 items-center justify-center rounded-lg border border-red-300 text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-35 dark:border-red-500/50 dark:text-red-400 dark:hover:bg-red-950/30">
+                          <X className="h-4 w-4"/>
+                        </button>)}
                       </div>
                     </div>
                     <input type="hidden" {...register(`interviewStages.${index}.stageId`)}/>
@@ -522,7 +556,7 @@ export default function JobForm({ job, defaultColumnId, onSuccess }: JobFormProp
         </div>)}
 
       
-      {currentStep === 2 && (<div className="space-y-4">
+      {showStep(2) && (<div className={cn(!wizard && "border-t pt-5", "space-y-4")}>
           <div className="flex items-center justify-between">
             <div>
               <h3 className="text-lg font-semibold">HR/Recruiter Contacts</h3>
@@ -536,48 +570,23 @@ export default function JobForm({ job, defaultColumnId, onSuccess }: JobFormProp
             </div>
             <Button type="button" variant="outline" size="sm" onClick={() => appendHRContact({ hrContactId: '', name: '', phone: '', email: '' })} className="gap-1">
               <Plus className="w-3 h-3"/>
-              Add HR
+              Add manually
             </Button>
           </div>
-          {hrContactFields.length === 0 && (<div className="text-center py-8 border border-dashed border-slate-300 dark:border-slate-700 rounded-lg">
-              <p className="text-muted-foreground">No HR contacts added yet</p>
-              <p className="text-sm text-muted-foreground mt-1">Click "Add HR" to add recruiter details</p>
-            </div>)}
-          {hrContactFields.map((field, index) => {
-                const searchQ = hrDirectorySearch[index] ?? '';
-                const filteredDirectory = filterHrDirectoryContacts(hrContacts, searchQ);
-                const applyHrFromDirectory = (c: HrContactRecord) => {
-                    setValue(`hrContacts.${index}.hrContactId`, c._id);
-                    setValue(`hrContacts.${index}.name`, c.hrName);
-                    setValue(`hrContacts.${index}.phone`, normalizePhoneDigits(c.phone ?? '').slice(0, 10));
-                    setValue(`hrContacts.${index}.email`, c.email ?? '');
-                    void trigger([
-                        `hrContacts.${index}.name`,
-                        `hrContacts.${index}.phone`,
-                        `hrContacts.${index}.email`,
-                    ] as const);
-                    setHrDirectorySearch((prev) => ({ ...prev, [index]: '' }));
-                };
-                return (<div key={field.id} className="p-4 border border-slate-200 dark:border-slate-700 rounded-lg space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-medium text-slate-600 dark:text-slate-400">HR #{index + 1}</span>
-                <Button type="button" variant="ghost" size="sm" onClick={() => removeHRContact(index)} className="h-7 w-7 p-0 text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20">
-                  <X className="w-4 h-4"/>
-                </Button>
-              </div>
-
-              <div className="rounded-lg border border-slate-200 dark:border-slate-600 bg-slate-50/80 dark:bg-slate-800/40 p-3 space-y-2">
-                <Label className="text-xs font-medium text-slate-600 dark:text-slate-300">Pick from HR Contacts</Label>
+          <div className="space-y-1.5">
+<div className="relative space-y-1.5">
+                <Label className="text-sm">Add from saved contacts</Label>
                 {hrDirectoryLoading ? (<p className="text-xs text-muted-foreground">Loading saved contacts…</p>) : hrContacts.length === 0 ? (<p className="text-xs text-muted-foreground">
                     No contacts in your directory yet. Add them under the HR Contacts tab, then search here.
                   </p>) : (<>
                     <div className="relative">
                       <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400 pointer-events-none"/>
-                      <Input type="search" autoComplete="off" placeholder="Search by company, name, phone, or email…" value={searchQ} onChange={(e) => setHrDirectorySearch((prev) => ({ ...prev, [index]: e.target.value }))} className="pl-9 h-9 text-sm"/>
+                      <Input type="search" autoComplete="off" placeholder="Search by company, name, phone, or email…" value={hrSearch} onFocus={() => setHrOpen(true)} onBlur={() => setHrOpen(false)} onChange={(e) => { setHrSearch(e.target.value); setHrOpen(true); }} className="pl-9 h-9 text-sm"/>
                     </div>
-                    {filteredDirectory.length > 0 ? (<ul className="max-h-40 overflow-y-auto rounded-md border border-slate-200 dark:border-slate-600 divide-y divide-slate-200 dark:divide-slate-700 bg-white dark:bg-slate-900 text-sm" role="listbox">
+                    {hrOpen && (<div onMouseDown={(e) => e.preventDefault()} className="absolute inset-x-0 z-20 mt-1 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg dark:border-slate-700 dark:bg-slate-900">
+                    {filteredDirectory.length > 0 ? (<ul className="max-h-56 overflow-y-auto text-sm" role="listbox">
                         {filteredDirectory.map((c) => (<li key={c._id}>
-                            <button type="button" role="option" className="w-full text-left px-3 py-2 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors" onClick={() => applyHrFromDirectory(c)}>
+                            <button type="button" role="option" className="w-full px-3 py-2.5 text-left transition-colors hover:bg-slate-100 dark:hover:bg-slate-800" onClick={() => addFromDirectory(c)}>
                               <span className="font-medium text-slate-900 dark:text-slate-100">
                                 {formatHrContactCompanyDisplay(c)}
                               </span>
@@ -591,24 +600,38 @@ export default function JobForm({ job, defaultColumnId, onSuccess }: JobFormProp
                               </span>
                             </button>
                           </li>))}
-                      </ul>) : searchQ.trim() ? (<p className="text-xs text-muted-foreground">No matches. Try another search.</p>) : (<p className="text-xs text-muted-foreground">
+                      </ul>) : hrSearch.trim() ? (<p className="px-3 py-3 text-xs text-muted-foreground">No matches. Try another search.</p>) : (<p className="px-3 py-3 text-xs text-muted-foreground">
                         Showing all {hrContacts.length} contact(s). Type to filter.
                       </p>)}
+                    </div>)}
                   </>)}
               </div>
+          </div>
 
-              <p className="text-xs text-muted-foreground">Or enter manually:</p>
-              <div className="space-y-3">
-                <div className="flex items-center gap-3">
-                  <Label htmlFor={`hrContacts.${index}.name`} className="text-sm w-16 flex-shrink-0">Name</Label>
+          {hrContactFields.length === 0 && (<div className="text-center py-8 border border-dashed border-slate-300 dark:border-slate-700 rounded-lg">
+              <p className="text-muted-foreground">No HR contacts added yet</p>
+              <p className="text-sm text-muted-foreground mt-1">Search a saved contact above, or add one manually</p>
+            </div>)}
+          {hrContactFields.map((field, index) => {
+                return (<div key={field.id} className="space-y-3 border-b border-slate-100 pb-5 last:border-b-0 last:pb-0 dark:border-slate-800">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-medium text-slate-600 dark:text-slate-400">HR #{index + 1}</span>
+                <Button type="button" variant="ghost" size="sm" onClick={() => removeHRContact(index)} className="h-7 w-7 p-0 text-red-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20">
+                  <X className="w-4 h-4"/>
+                </Button>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <Label htmlFor={`hrContacts.${index}.name`}>Name</Label>
                   <Input id={`hrContacts.${index}.name`} {...register(`hrContacts.${index}.name`)} placeholder="HR Name"/>
                 </div>
-                <div className="flex items-center gap-3">
-                  <Label htmlFor={`hrContacts.${index}.phone`} className="text-sm w-16 flex-shrink-0">Phone</Label>
+                <div>
+                  <Label htmlFor={`hrContacts.${index}.phone`}>Phone</Label>
                   <Input id={`hrContacts.${index}.phone`} {...register(`hrContacts.${index}.phone`, { setValueAs: (v) => normalizePhoneDigits(String(v ?? '')).slice(0, 10) })} placeholder="9876543210" inputMode="numeric" maxLength={10}/>
                 </div>
-                <div className="flex items-center gap-3">
-                  <Label htmlFor={`hrContacts.${index}.email`} className="text-sm w-16 flex-shrink-0">Email</Label>
+                <div>
+                  <Label htmlFor={`hrContacts.${index}.email`}>Email</Label>
                   <Input id={`hrContacts.${index}.email`} {...register(`hrContacts.${index}.email`)} type="email" placeholder="hr@company.com"/>
                 </div>
               </div>
@@ -617,36 +640,45 @@ export default function JobForm({ job, defaultColumnId, onSuccess }: JobFormProp
         </div>)}
 
       
-      {currentStep === 3 && (<div className="space-y-6">
+      {showStep(3) && (<div className={cn(!wizard && "border-t pt-5", "space-y-6")}>
           
           <div className="space-y-4">
             <h3 className="text-lg font-semibold">Asked Compensation</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <Label htmlFor="ctcMin">CTC Min (₹)</Label>
+                <Label htmlFor="ctcMin">{`CTC Min (${sym})`}</Label>
                 <Input id="ctcMin" {...register('ctcMin', { valueAsNumber: true })} type="number" min="0" step="1000"/>
               </div>
               <div>
-                <Label htmlFor="ctcMax">CTC Max (₹)</Label>
+                <Label htmlFor="ctcMax">{`CTC Max (${sym})`}</Label>
                 <Input id="ctcMax" {...register('ctcMax', { valueAsNumber: true })} type="number" min="0" step="1000"/>
+              </div>
+              <div>
+                <Label htmlFor="expectedCtc">{`Your expected CTC (${sym})`}</Label>
+                <Input id="expectedCtc" {...register('expectedCtc', { valueAsNumber: true })} type="number" min="0" step="1000"/>
+                <p className="text-xs text-muted-foreground mt-1">What you will ask for; compared with the offer later</p>
               </div>
             </div>
 
             
+            <Disclosure title="Breakdown (fixed, variable, RSU)" defaultOpen={!!(askedFixed || askedVar || askedRsu)}>
+              <div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <Label htmlFor="compensationFixed">Fixed (₹)</Label>
+                <Label htmlFor="compensationFixed">{`Fixed (${sym})`}</Label>
                 <Input id="compensationFixed" {...register('compensationFixed', { valueAsNumber: true })} type="number" min="0" step="1000"/>
               </div>
               <div>
-                <Label htmlFor="compensationVariables">Variables/Bonus (₹)</Label>
+                <Label htmlFor="compensationVariables">{`Variables/Bonus (${sym})`}</Label>
                 <Input id="compensationVariables" {...register('compensationVariables', { valueAsNumber: true })} type="number" min="0" step="1000"/>
               </div>
               <div>
-                <Label htmlFor="compensationRSU">RSU/Stocks (₹)</Label>
+                <Label htmlFor="compensationRSU">{`RSU/Stocks (${sym})`}</Label>
                 <Input id="compensationRSU" {...register('compensationRSU', { valueAsNumber: true })} type="number" min="0" step="1000"/>
               </div>
             </div>
+              </div>
+            </Disclosure>
           </div>
 
           
@@ -654,29 +686,38 @@ export default function JobForm({ job, defaultColumnId, onSuccess }: JobFormProp
               <h3 className="text-lg font-semibold">Offered Compensation</h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <Label htmlFor="offeredCtc">Offered CTC (₹)</Label>
+                  <Label htmlFor="offeredCtc">{`Offered CTC (${sym})`}</Label>
                   <Input id="offeredCtc" {...register('offeredCtc', { valueAsNumber: true })} type="number" min="0" step="1000"/>
                 </div>
+                <div>
+                  <Label htmlFor="offerDeadline">Offer expires on</Label>
+                  <Input id="offerDeadline" {...register('offerDeadline')} type="date"/>
+                  <p className="text-xs text-muted-foreground mt-1">Shows a countdown on the card</p>
+                </div>
               </div>
+              <Disclosure title="Offer breakdown (fixed, variable, RSU)" defaultOpen={!!(offFixed || offVar || offRsu)}>
+                <div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <Label htmlFor="offeredCompensationFixed">Offered Fixed (₹)</Label>
+                  <Label htmlFor="offeredCompensationFixed">{`Offered Fixed (${sym})`}</Label>
                   <Input id="offeredCompensationFixed" {...register('offeredCompensationFixed', { valueAsNumber: true })} type="number" min="0" step="1000"/>
                 </div>
                 <div>
-                  <Label htmlFor="offeredCompensationVariables">Offered Variables/Bonus (₹)</Label>
+                  <Label htmlFor="offeredCompensationVariables">{`Offered Variables/Bonus (${sym})`}</Label>
                   <Input id="offeredCompensationVariables" {...register('offeredCompensationVariables', { valueAsNumber: true })} type="number" min="0" step="1000"/>
                 </div>
                 <div>
-                  <Label htmlFor="offeredCompensationRSU">Offered RSU/Stocks (₹)</Label>
+                  <Label htmlFor="offeredCompensationRSU">{`Offered RSU/Stocks (${sym})`}</Label>
                   <Input id="offeredCompensationRSU" {...register('offeredCompensationRSU', { valueAsNumber: true })} type="number" min="0" step="1000"/>
                 </div>
               </div>
+                </div>
+              </Disclosure>
             </div>)}
         </div>)}
 
       
-      {currentStep === 4 && (<div className="space-y-4 overflow-hidden">
+      {showStep(4) && (<div className="space-y-4 overflow-hidden">{isEdit && (wizard ? <div><h3 className="text-lg font-semibold">{steps[4].label}</h3><p className="text-sm text-slate-500 dark:text-slate-400">{steps[4].hint}</p></div> : <h3 className="border-b pb-1.5 text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">{steps[4].label}</h3>)}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="min-w-0">
               <Label htmlFor="resumeVersion">Resume Version</Label>
@@ -694,10 +735,11 @@ export default function JobForm({ job, defaultColumnId, onSuccess }: JobFormProp
                   {errors.appliedDate.message}
                 </p>)}
             </div>
-            {isRecruiterCall && (<div className="min-w-0">
-              <Label htmlFor="lastWorkingDay">Last Working Day</Label>
-              <Input id="lastWorkingDay" {...register('lastWorkingDay')} type="date"/>
-            </div>)}
+            <div className="min-w-0">
+              <Label htmlFor="deadline">Application deadline</Label>
+              <Input id="deadline" {...register('deadline')} type="date"/>
+              <p className="text-xs text-muted-foreground mt-1">Last day to apply</p>
+            </div>
             <div className="min-w-0">
               <Label htmlFor="nextActionDate">Next Action Date</Label>
               <Input id="nextActionDate" {...register('nextActionDate')} type="date"/>
@@ -713,46 +755,24 @@ export default function JobForm({ job, defaultColumnId, onSuccess }: JobFormProp
           )}
 
           
-          {interviewStages && interviewStages.length > 0 && (<div>
-              <Label>Interview Progress</Label>
-              <div className="mt-2 p-4 border rounded-md bg-muted/50 space-y-2">
-                {[...interviewStages]
-                    .sort((a, b) => a.order - b.order)
-                    .map((stage, idx) => {
-                    const getStatusStyle = (status: string) => {
-                        switch (status) {
-                            case 'Cleared':
-                            case 'Offer Received':
-                            case 'Offer Accepted':
-                                return 'text-emerald-600 dark:text-emerald-400 border border-emerald-300 dark:border-emerald-600 bg-emerald-50 dark:bg-emerald-900/20';
-                            case 'Rejected':
-                            case 'No Offer':
-                            case 'Offer Declined':
-                                return 'text-red-600 dark:text-red-400 border border-red-300 dark:border-red-600 bg-red-50 dark:bg-red-900/20';
-                            case 'Scheduled':
-                            case 'Shortlisted':
-                                return 'text-blue-600 dark:text-blue-400 border border-blue-300 dark:border-blue-600 bg-blue-50 dark:bg-blue-900/20';
-                            case 'Pending':
-                            case 'Pending Results':
-                                return 'text-amber-600 dark:text-amber-400 border border-amber-300 dark:border-amber-600 bg-amber-50 dark:bg-amber-900/20';
-                            default:
-                                return 'text-slate-600 dark:text-slate-400 border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900/20';
-                        }
-                    };
-                    return (<div key={idx} className="flex items-center justify-between text-sm p-2 rounded bg-background/50">
-                        <div className="flex items-center gap-2">
-                          <span className="font-medium">{stage.stageName || 'Unknown Stage'}</span>
-                          <span className={`text-xs px-1.5 py-0.5 rounded ${getStatusStyle(stage.status ?? "Pending")}`}>
-                            {stage.status}
-                          </span>
-                        </div>
-                        {stage.date && (<span className="text-muted-foreground">
-                            {format(new Date(stage.date), 'MMM d, yyyy')}
-                          </span>)}
-                      </div>);
-                })}
-              </div>
-            </div>)}
+          <div className="space-y-3 rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+            <div>
+              <Label htmlFor="outcome">Status</Label>
+              <Select id="outcome" {...register('outcome')}>
+                <option value="open">In progress</option>
+                <option value="offer">Offer received</option>
+                <option value="accepted">Offer accepted</option>
+                <option value="closed">Closed (not moving forward)</option>
+              </Select>
+              <p className="mt-1 text-xs text-muted-foreground">The stage says where you are; the status says how it ended up.</p>
+            </div>
+            {outcomeValue === 'closed' && (<div>
+                <Label htmlFor="closeReason">Reason</Label>
+                <Select id="closeReason" {...register('closeReason')}>
+                  {CLOSE_REASONS.map((r) => (<option key={r} value={r}>{r}</option>))}
+                </Select>
+              </div>)}
+          </div>
 
           <div>
             <Label htmlFor="notesMarkdown">Notes (Markdown)</Label>
@@ -767,31 +787,15 @@ export default function JobForm({ job, defaultColumnId, onSuccess }: JobFormProp
         </div>)}
 
       
-      <div className="flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3 pt-4 border-t">
-        
-        {job && (<Button type="button" variant="destructive" onClick={() => setIsDeleteDialogOpen(true)} className="gap-2 order-1">
+      <DialogFooter className={cn("mt-auto flex flex-col-reverse sm:flex-row justify-between items-stretch sm:items-center gap-3", layout === 'page' && "bottom-0 sm:bottom-0 -mx-0 -mb-0 sm:-mx-0 sm:-mb-0 px-0 sm:px-0 bg-white dark:bg-slate-900 backdrop-blur-none")}>
+        {job && (<Button type="button" variant="ghost" onClick={() => setIsDeleteDialogOpen(true)} className="gap-2 text-red-600 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-950/30 sm:mr-auto">
             <Trash2 className="h-4 w-4"/>
-            Delete Job
+            Delete job
           </Button>)}
-        
-        
-        {currentStep > 0 && (<Button type="button" variant="outline" onClick={handlePrevious} className="gap-2 order-2 sm:ml-auto">
-            <ChevronLeft className="h-4 w-4"/>
-            Previous
-          </Button>)}
-        
-        
-        {currentStep < steps.length - 1 ? (<Button type="button" onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                handleNext(e);
-            }} className={`gap-2 order-3 ${currentStep === 0 && !job ? 'sm:ml-auto' : ''}`}>
-            Next
-            <ChevronRight className="h-4 w-4"/>
-          </Button>) : (<Button type="submit" disabled={isSubmitting} className={`order-3 ${!job ? 'sm:ml-auto' : ''}`}>
-            {job ? 'Update' : 'Create'} Job
-          </Button>)}
-      </div>
+        {wizard && step > 0 && <Button type="button" variant="outline" onClick={() => setStep((n) => n - 1)} className="gap-1"><ChevronLeft className="h-4 w-4" />Back</Button>}
+        {step < lastStep && <Button type="button" variant={job ? 'outline' : 'default'} onClick={() => void goNext()} className={cn("gap-1", !job && "sm:ml-auto")}>Next<ChevronRight className="h-4 w-4" /></Button>}
+        {(job || step === lastStep) && <Button type="submit" disabled={isSubmitting} className={cn(!(job && step < lastStep) && "sm:ml-auto")}>{job ? 'Save changes' : 'Create job'}</Button>}
+      </DialogFooter>
     </form>
 
     
@@ -837,37 +841,5 @@ export default function JobForm({ job, defaultColumnId, onSuccess }: JobFormProp
     <AddStageDialog open={isAddStageOpen} onOpenChange={setIsAddStageOpen}/>
     
     
-    <Dialog open={isDateEditOpen} onOpenChange={setIsDateEditOpen}>
-      <DialogContent onClose={() => setIsDateEditOpen(false)} className="max-w-sm">
-        <DialogHeader>
-          <DialogTitle>Update Stage Date</DialogTitle>
-          <DialogDescription>
-            Set the date for this interview stage.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="space-y-4 mt-2">
-          {editingStageIndex !== null && interviewStages[editingStageIndex] && (<div className="p-3 rounded-lg bg-muted/50">
-              <p className="font-medium text-sm">
-                {interviewStages[editingStageIndex]?.stageName || 'Interview Stage'}
-              </p>
-            </div>)}
-          <div className="space-y-2">
-            <Label htmlFor="stage-date">Date</Label>
-            <Input id="stage-date" type="date" value={editingStageDate} onChange={(e) => setEditingStageDate(e.target.value)}/>
-          </div>
-          <div className="flex gap-2 pt-2">
-            <Button type="button" variant="outline" onClick={() => {
-            setIsDateEditOpen(false);
-            setEditingStageIndex(null);
-        }} className="flex-1">
-              Skip
-            </Button>
-            <Button type="button" onClick={handleSaveStageDate} className="flex-1">
-              Save Date
-            </Button>
-          </div>
-        </div>
-      </DialogContent>
-    </Dialog>
   </>);
 }

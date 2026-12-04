@@ -1,6 +1,6 @@
 import { Response } from 'express';
 import User, { serializeUser } from '../models/User';
-import { ensureDemoData } from '../lib/seedDemoData';
+import { createDemoSession, resetDemoData } from '../lib/seedDemoData';
 import {
     generateAuthCode,
     hashAuthCode,
@@ -130,7 +130,7 @@ export const logoutWithCookie = async (_req: AuthRequest, res: Response) => {
 
 export const loginAsGuest = async (_req: AuthRequest, res: Response) => {
     try {
-        const user = await ensureDemoData();
+        const user = await createDemoSession();
         res.setHeader('Set-Cookie', buildSessionCookie(String(user._id)));
         return res.json({
             success: true,
@@ -140,5 +140,18 @@ export const loginAsGuest = async (_req: AuthRequest, res: Response) => {
     }
     catch (error: any) {
         return res.status(500).json({ success: false, error: error.message || 'Guest login failed' });
+    }
+};
+
+export const resetGuestData = async (req: AuthRequest, res: Response) => {
+    try {
+        if (!req.user?.isGuest) {
+            return res.status(403).json({ success: false, error: 'Only demo accounts can be reset' });
+        }
+        await resetDemoData(req.user._id);
+        return res.json({ success: true });
+    }
+    catch (error: any) {
+        return res.status(500).json({ success: false, error: error.message || 'Reset failed' });
     }
 };

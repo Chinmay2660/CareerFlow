@@ -42,3 +42,13 @@ export function mailtoHrefFromEmail(email: string | undefined | null): string | 
         return null;
     return `mailto:${t}`;
 }
+
+/** Opens Gmail's compose window (web) instead of the computer's default mail app. */
+export function gmailComposeHref(email: string | undefined | null, subject = '', body = ''): string | null {
+    const t = (email ?? '').trim();
+    if (!t || !LOOSE_EMAIL.test(t)) return null;
+    const q = new URLSearchParams({ view: 'cm', fs: '1', to: t });
+    if (subject) q.set('su', subject);
+    if (body) q.set('body', body);
+    return `https://mail.google.com/mail/?${q.toString()}`;
+}

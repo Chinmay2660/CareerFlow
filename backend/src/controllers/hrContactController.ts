@@ -3,16 +3,26 @@ import { AuthRequest } from '../middleware/auth';
 import HrContact from '../models/HrContact';
 import InterviewRound from '../models/InterviewRound';
 import { z } from 'zod';
+import { blindIndex } from '../lib/fieldEncryption';
 import { normalizePhoneDigits, isValidPhoneInput } from '../utils/phoneNormalize';
 import type { Types } from 'mongoose';
 async function unsetEmptyPhoneNormalized(userId: Types.ObjectId | string): Promise<void> {
     await HrContact.updateMany({ userId, phoneNormalized: '' }, { $unset: { phoneNormalized: 1 } });
 }
 const companyTypeEnum = z.enum([
-    'consultancy',
-    'third_party_payroll',
+    'product_no_dsa',
+    'product_medium_dsa',
+    'product_heavy_dsa',
     'service_based',
+    'service_high_ctc',
+    'hr_consultancy',
+    'third_party_payroll',
+    'big_tech',
+    'gcc',
+    'startup',
+    'fintech_bfsi',
     'product_based',
+    'consultancy',
 ]);
 type HrBody = {
     companyName?: string;
@@ -77,7 +87,7 @@ async function assertUniquePhone(userId: string, phoneNormalized: string, exclud
     }
     const query: Record<string, unknown> = {
         userId,
-        phoneNormalized,
+        phoneNormalized: blindIndex(phoneNormalized),
     };
     if (excludeId) {
         query._id = { $ne: excludeId };
@@ -87,7 +97,13 @@ async function assertUniquePhone(userId: string, phoneNormalized: string, exclud
 }
 const ALLOWED_PAGE_SIZES = [5, 10, 15, 20] as const;
 const DEFAULT_PAGE_SIZE = 10;
-const HR_CONTACT_LIST_SORT = { companyName: 1 as const, createdAt: -1 as const };
+export function sortHrContacts<T extends { companyName?: string; createdAt?: Date | string }>(contacts: T[]): T[] {
+    return [...contacts].sort((a, b) => {
+        const byName = (a.companyName ?? '').localeCompare(b.companyName ?? '', undefined, { sensitivity: 'base' });
+        if (byName !== 0) return byName;
+        return new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime();
+    });
+}
 function parseListHrContactsQuery(req: AuthRequest): { all: boolean; page: number; limit: number } {
     const allRaw = req.query.all;
     const all = allRaw === 'true' || allRaw === '1';
@@ -103,15 +119,24 @@ export const listHrContacts = async (req: AuthRequest, res: Response) => {
     try {
         const { all, page, limit } = parseListHrContactsQuery(req);
         const filter = { userId: req.user._id };
+        // Picker search: fields are encrypted at rest, so match after decrypting (a user's list is small)
+        if (typeof req.query.q === 'string' || typeof req.query.id === 'string') {
+            const q = String(req.query.q ?? '').trim().toLowerCase();
+            const id = String(req.query.id ?? '');
+            const rows = sortHrContacts(await HrContact.find(filter).lean());
+            const hits = rows.filter((c: any) => id
+                ? String(c._id) === id
+                : !q || [c.companyName, c.intermediaryCompanyName, c.hrName, c.phone, c.email].some((v) => typeof v === 'string' && v.toLowerCase().includes(q)));
+            return res.json({ success: true, hrContacts: hits.slice(0, 15) });
+        }
         if (all) {
-            const contacts = await HrContact.find(filter).sort(HR_CONTACT_LIST_SORT).lean();
+            const contacts = sortHrContacts(await HrContact.find(filter).lean());
             return res.json({ success: true, hrContacts: contacts });
         }
         const skip = (page - 1) * limit;
-        const [contacts, total] = await Promise.all([
-            HrContact.find(filter).sort(HR_CONTACT_LIST_SORT).skip(skip).limit(limit).lean(),
-            HrContact.countDocuments(filter),
-        ]);
+        const sorted = sortHrContacts(await HrContact.find(filter).lean());
+        const total = sorted.length;
+        const contacts = sorted.slice(skip, skip + limit);
         const totalPages = Math.max(1, Math.ceil(total / limit));
         return res.json({
             success: true,
@@ -160,7 +185,7 @@ export const createHrContact = async (req: AuthRequest, res: Response) => {
             doc.intermediaryCompanyName = intermediary === '' ? undefined : intermediary;
         }
         if (phoneNormalized) {
-            doc.phoneNormalized = phoneNormalized;
+            doc.phoneNormalized = blindIndex(phoneNormalized);
         }
         const hrContact = await HrContact.create(doc);
         res.status(201).json({ success: true, hrContact });
@@ -252,7 +277,7 @@ export const updateHrContact = async (req: AuthRequest, res: Response) => {
                         error: 'This phone number is already saved for another HR contact.',
                     });
                 }
-                $set.phoneNormalized = phoneNormalized;
+                $set.phoneNormalized = blindIndex(phoneNormalized);
             }
             else {
                 $unset.phoneNormalized = 1;
@@ -296,6 +321,60 @@ export const deleteHrContact = async (req: AuthRequest, res: Response) => {
         }
         await InterviewRound.updateMany({ hrContactId: id }, { $unset: { hrContactId: 1 } });
         res.json({ success: true, message: 'HR contact deleted' });
+    }
+    catch (error: any) {
+        res.status(500).json({ success: false, error: error.message });
+    }
+};
+
+const logSchema = z.object({
+    type: z.enum(['call', 'email', 'message', 'meeting', 'note']).default('note'),
+    note: z.string().trim().min(1, 'Note is required').max(2000),
+    nextFollowUpAt: z.string().optional(),
+});
+export const addContactLog = async (req: AuthRequest, res: Response) => {
+    try {
+        const data = logSchema.parse(req.body);
+        const contact = await HrContact.findOne({ _id: req.params.id, userId: req.user._id });
+        if (!contact) {
+            return res.status(404).json({ success: false, error: 'HR contact not found' });
+        }
+        contact.log.push({ type: data.type, note: data.note, at: new Date() });
+        contact.lastContactedAt = new Date();
+        if (data.nextFollowUpAt) {
+            contact.nextFollowUpAt = new Date(data.nextFollowUpAt);
+        }
+        await contact.save();
+        res.status(201).json({ success: true, hrContact: contact });
+    }
+    catch (error: any) {
+        if (error instanceof z.ZodError) {
+            return res.status(400).json({ success: false, error: error.issues });
+        }
+        res.status(500).json({ success: false, error: error.message });
+    }
+};
+export const deleteContactLog = async (req: AuthRequest, res: Response) => {
+    try {
+        const result = await HrContact.updateOne({ _id: req.params.id, userId: req.user._id }, { $pull: { log: { _id: req.params.logId } } });
+        if (result.matchedCount === 0) {
+            return res.status(404).json({ success: false, error: 'HR contact not found' });
+        }
+        res.json({ success: true, hrContact: await HrContact.findOne({ _id: req.params.id, userId: req.user._id }) });
+    }
+    catch (error: any) {
+        res.status(500).json({ success: false, error: error.message });
+    }
+};
+export const setContactFollowUp = async (req: AuthRequest, res: Response) => {
+    try {
+        const raw = req.body?.nextFollowUpAt;
+        const update = raw ? { $set: { nextFollowUpAt: new Date(raw) } } : { $unset: { nextFollowUpAt: 1 as const } };
+        const result = await HrContact.updateOne({ _id: req.params.id, userId: req.user._id }, update);
+        if (result.matchedCount === 0) {
+            return res.status(404).json({ success: false, error: 'HR contact not found' });
+        }
+        res.json({ success: true, hrContact: await HrContact.findOne({ _id: req.params.id, userId: req.user._id }) });
     }
     catch (error: any) {
         res.status(500).json({ success: false, error: error.message });

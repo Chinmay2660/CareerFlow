@@ -17,12 +17,12 @@ function BenefitsSection() {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
-          {benefits.map((b, i) => (<div key={i} className="scroll-reveal group relative flex items-center gap-3 p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-teal-300 dark:hover:border-teal-700 transition-all duration-300 hover:shadow-lg hover:shadow-teal-500/10 dark:hover:shadow-teal-500/20 hover:-translate-y-1 overflow-hidden">
+          {benefits.map((b, i) => (<div key={i} className="scroll-reveal group relative flex items-center gap-3 p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-teal-300 dark:hover:border-teal-700 transition-all duration-300 hover:shadow-lg hover:shadow-teal-500/10 dark:hover:shadow-teal-500/20 hover:-translate-y-0.5 overflow-hidden">
               
-              <div className="absolute inset-0 bg-gradient-to-br from-teal-50/0 via-emerald-50/0 to-teal-50/0 dark:from-teal-950/0 dark:via-emerald-950/0 dark:to-teal-950/0 group-hover:from-teal-50/50 group-hover:via-emerald-50/30 group-hover:to-teal-50/50 dark:group-hover:from-teal-950/30 dark:group-hover:via-emerald-950/20 dark:group-hover:to-teal-950/30 transition-all duration-300 rounded-xl"/>
+              <div className="absolute inset-0 bg-teal-50/0 group-hover:bg-teal-50/60 dark:group-hover:bg-teal-950/30 transition-all duration-300 rounded-xl"/>
               
               
-              <div className="relative z-10 transform group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300">
+              <div className="relative z-10 transform transition-transform duration-300">
                 <span className="text-2xl block">{b.icon}</span>
               </div>
               

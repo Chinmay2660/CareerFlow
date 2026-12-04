@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import api from '../lib/api';
-import { HrContactRecord, HrCompanyType } from '../types';
+import { HrContactRecord } from '../types';
 
 export const HR_CONTACTS_QUERY_KEY = ['hr-contacts'] as const;
 
@@ -11,12 +11,12 @@ export const HR_CONTACTS_DEFAULT_PAGE_SIZE = 10 satisfies HrContactsPageSize;
 
 export type HrContactInput = {
     companyName: string;
-    intermediaryCompanyName: string;
+    companyType?: string;
+    intermediaryCompanyName?: string;
     hrName: string;
     phone: string;
     email?: string;
     noticePeriodLwdNote?: string;
-    companyType?: HrCompanyType;
     shareable?: boolean;
 };
 

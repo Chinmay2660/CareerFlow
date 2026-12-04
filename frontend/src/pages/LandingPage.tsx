@@ -2,7 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { memo } from 'react';
 import SEO from '../components/SEO';
 import { AnimatedGradientBackground } from '../components/effects';
-import { Navbar, HeroSection, LogoCarousel, StatsSection, FeaturesSection, BenefitsSection, HowItWorksSection, TestimonialsSection, FAQSection, CTASection, Footer, } from '../components/landing';
+import { Navbar, HeroSection, FeaturesSection, BenefitsSection, HowItWorksSection, FAQSection, CTASection, Footer, } from '../components/landing';
 function LandingPage() {
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const [scrolled, setScrolled] = useState(false);
@@ -34,18 +34,10 @@ function LandingPage() {
       <div className="min-h-screen bg-white dark:bg-[#0B0F17] relative overflow-x-hidden transition-colors duration-0">
         
         <AnimatedGradientBackground />
-        
-        
+
         <Navbar scrolled={scrolled} mobileMenuOpen={mobileMenuOpen} setMobileMenuOpen={setMobileMenuOpen}/>
 
-        
         <HeroSection />
-
-        
-        <LogoCarousel />
-
-        
-        <StatsSection />
 
         
         <FeaturesSection />
@@ -53,11 +45,7 @@ function LandingPage() {
         
         <BenefitsSection />
 
-        
         <HowItWorksSection />
-
-        
-        <TestimonialsSection />
 
         
         <FAQSection />

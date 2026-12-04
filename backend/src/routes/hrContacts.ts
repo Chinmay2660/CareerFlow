@@ -1,5 +1,5 @@
 import express from 'express';
-import { listHrContacts, createHrContact, updateHrContact, deleteHrContact, } from '../controllers/hrContactController';
+import { listHrContacts, createHrContact, updateHrContact, deleteHrContact, addContactLog, deleteContactLog, setContactFollowUp, } from '../controllers/hrContactController';
 import { getHrContactShare, enableHrContactShare, revokeHrContactShare, } from '../controllers/hrContactShareController';
 import { authenticate } from '../middleware/auth';
 const router = express.Router();
@@ -10,5 +10,8 @@ router.delete('/share', revokeHrContactShare);
 router.get('/', listHrContacts);
 router.post('/', createHrContact);
 router.put('/:id', updateHrContact);
+router.post('/:id/log', addContactLog);
+router.delete('/:id/log/:logId', deleteContactLog);
+router.patch('/:id/follow-up', setContactFollowUp);
 router.delete('/:id', deleteHrContact);
 export default router;

@@ -1,10 +1,11 @@
+import DirtyGuard from './DirtyGuard';
 import { useState, useEffect } from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
 import { CalendarClock } from 'lucide-react';
-import { format } from 'date-fns';
+import { addDays, format } from 'date-fns';
 import { useInterviews } from '../hooks/useInterviews';
 import { InterviewRound, Job } from '../types';
 interface RescheduleDialogProps {
@@ -20,15 +21,19 @@ export default function RescheduleDialog({ open, onOpenChange, interview, job, o
     const [rescheduleTime, setRescheduleTime] = useState('09:00');
     const [rescheduleEndTime, setRescheduleEndTime] = useState('10:00');
     const [isRescheduling, setIsRescheduling] = useState(false);
-    useEffect(() => {
-        if (interview && open) {
+    // Reset the form each time the dialog opens for an interview (adjusting state while rendering)
+    const resetKey = interview && open ? interview._id : null;
+    const [seenKey, setSeenKey] = useState<string | null>(null);
+    if (resetKey !== seenKey) {
+        setSeenKey(resetKey);
+        if (interview && resetKey) {
             const tomorrow = new Date();
             tomorrow.setDate(tomorrow.getDate() + 1);
             setRescheduleDate(format(tomorrow, 'yyyy-MM-dd'));
             setRescheduleTime(interview.time || '09:00');
             setRescheduleEndTime(interview.endTime || '10:00');
         }
-    }, [interview, open]);
+    }
     const handleReschedule = async () => {
         if (!interview || !rescheduleDate)
             return;
@@ -56,6 +61,7 @@ export default function RescheduleDialog({ open, onOpenChange, interview, job, o
     };
     return (<Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent onClose={handleClose} className="max-w-sm">
+        <DirtyGuard dirty={!!interview && (rescheduleTime !== (interview.time || '09:00') || rescheduleEndTime !== (interview.endTime || '10:00') || rescheduleDate !== format(addDays(new Date(), 1), 'yyyy-MM-dd'))} />
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <CalendarClock className="w-5 h-5 text-teal-500"/>
@@ -97,7 +103,7 @@ export default function RescheduleDialog({ open, onOpenChange, interview, job, o
               <Button variant="outline" onClick={handleClose} className="flex-1">
                 Cancel
               </Button>
-              <Button onClick={handleReschedule} disabled={!rescheduleDate || isRescheduling} className="flex-1 bg-gradient-to-r from-teal-500 to-emerald-500 hover:from-teal-600 hover:to-emerald-600 text-white">
+              <Button onClick={handleReschedule} disabled={!rescheduleDate || isRescheduling} className="flex-1 bg-teal-600 hover:bg-teal-700 text-white">
                 {isRescheduling ? 'Saving...' : 'Reschedule'}
               </Button>
             </div>

@@ -1,3 +1,4 @@
+import { Checkbox } from './ui/checkbox';
 import { useSortable } from '@dnd-kit/sortable';
 import { useDroppable } from '@dnd-kit/core';
 import { CSS } from '@dnd-kit/utilities';
@@ -13,6 +14,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Skeleton } from './ui/skeleton';
+import DirtyGuard from './DirtyGuard';
 const Dialog = lazy(() => import('./ui/dialog').then(m => ({ default: m.Dialog })));
 const DialogContent = lazy(() => import('./ui/dialog').then(m => ({ default: m.DialogContent })));
 const DialogHeader = lazy(() => import('./ui/dialog').then(m => ({ default: m.DialogHeader })));
@@ -24,6 +26,7 @@ interface KanbanColumnProps {
         title: string;
         order: number;
         color?: string;
+        isOfferStage?: boolean;
     };
     jobs: Job[];
 }
@@ -50,6 +53,7 @@ function KanbanColumn({ column, jobs }: KanbanColumnProps) {
     const [isEditOpen, setIsEditOpen] = useState(false);
     const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
     const [selectedColor, setSelectedColor] = useState(column.color || '#14b8a6');
+    const [isOfferStage, setIsOfferStage] = useState(!!column.isOfferStage);
     const menuRef = useRef<HTMLDivElement>(null);
     const { setNodeRef: setSortableRef, transform, transition, isDragging, attributes, listeners, } = useSortable({ id: `column-${column._id}` });
     const { setNodeRef: setDroppableRef, isOver } = useDroppable({
@@ -59,7 +63,7 @@ function KanbanColumn({ column, jobs }: KanbanColumnProps) {
         setSortableRef(node);
         setDroppableRef(node);
     };
-    const { register, handleSubmit, reset, formState: { errors } } = useForm<ColumnEditData>({
+    const { register, handleSubmit, reset, formState: { errors, isDirty } } = useForm<ColumnEditData>({
         resolver: zodResolver(columnEditSchema),
         defaultValues: { title: column.title },
     });
@@ -91,10 +95,11 @@ function KanbanColumn({ column, jobs }: KanbanColumnProps) {
         setIsEditOpen(true);
         setShowMenu(false);
         setSelectedColor(column.color || '#14b8a6');
+        setIsOfferStage(!!column.isOfferStage);
         reset({ title: column.title, color: column.color || '#14b8a6' });
     };
     const onSubmitEdit = (data: ColumnEditData) => {
-        updateColumn({ id: column._id, title: data.title, color: selectedColor });
+        updateColumn({ id: column._id, title: data.title, color: selectedColor, isOfferStage });
         setIsEditOpen(false);
     };
     return (<>
@@ -102,7 +107,7 @@ function KanbanColumn({ column, jobs }: KanbanColumnProps) {
         
         <div className="flex items-center justify-between mb-3 sm:mb-4">
           <div className="flex items-center gap-2 flex-1 min-w-0">
-            <button {...attributes} {...listeners} className="cursor-grab active:cursor-grabbing text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors touch-none">
+            <button {...attributes} {...listeners} aria-label={`Drag stage ${column.title}`} className="flex h-8 w-8 shrink-0 cursor-grab items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-200 hover:text-slate-600 active:cursor-grabbing dark:hover:bg-slate-700 dark:hover:text-slate-300 touch-none">
               <GripVertical className="w-4 h-4 sm:w-5 sm:h-5"/>
             </button>
             <div className="w-3 h-3 rounded-full flex-shrink-0" style={{ backgroundColor: column.color || '#14b8a6' }}/>
@@ -113,7 +118,7 @@ function KanbanColumn({ column, jobs }: KanbanColumnProps) {
           </div>
           
           <div className="relative" ref={menuRef}>
-            <Button variant="ghost" size="icon" className="h-7 w-7 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300" onClick={() => setShowMenu(!showMenu)}>
+            <Button variant="ghost" size="icon" className="h-8 w-8 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300" onClick={() => setShowMenu(!showMenu)} aria-label={`Options for ${column.title}`} aria-haspopup="menu" aria-expanded={showMenu}>
               <MoreVertical className="w-4 h-4"/>
             </Button>
             
@@ -146,6 +151,7 @@ function KanbanColumn({ column, jobs }: KanbanColumnProps) {
               <DialogHeader>
                 <DialogTitle>Edit Stage</DialogTitle>
               </DialogHeader>
+              <DirtyGuard dirty={isDirty || selectedColor !== (column.color || '#14b8a6') || isOfferStage !== !!column.isOfferStage} />
               <form onSubmit={handleSubmit(onSubmitEdit)} className="space-y-4">
                 <div>
                   <Label htmlFor="title">Stage Title</Label>
@@ -160,8 +166,14 @@ function KanbanColumn({ column, jobs }: KanbanColumnProps) {
                   <div className="flex items-center gap-2 mt-3">
                     <Label htmlFor="customColor" className="text-sm text-muted-foreground">Custom:</Label>
                     <Input id="customColor" type="text" value={selectedColor} onChange={(e) => setSelectedColor(e.target.value)} placeholder="#14b8a6" className="w-28 h-9 font-mono text-sm"/>
-                    <input type="color" value={selectedColor} onChange={(e) => setSelectedColor(e.target.value)} className="w-9 h-9 rounded cursor-pointer border-0"/>
                   </div>
+                </div>
+                <div className="flex items-start gap-2 text-sm">
+                  <Checkbox checked={isOfferStage} onCheckedChange={setIsOfferStage} className="mt-0.5" aria-label="This is an offer stage"/>
+                  <span>
+                    <span className="font-medium">This is an offer stage</span>
+                    <span className="block text-xs text-muted-foreground">Used for the "Offer stage" filter and offer comparison, even if you rename it.</span>
+                  </span>
                 </div>
                 <div className="flex justify-end gap-2">
                   <Button type="button" variant="outline" onClick={() => setIsEditOpen(false)}>

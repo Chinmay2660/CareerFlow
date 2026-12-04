@@ -1,10 +1,7 @@
+import { getJobSourceLabel } from './jobSources';
+import { getEditableOutcome } from './jobOutcome';
 import { differenceInDays } from 'date-fns';
-import { Column, InterviewStageStatus, Job, ResumeVersion } from '../types';
-
-const REJECTION_STATUSES: InterviewStageStatus[] = [
-    'Rejected', 'Abandoned by HR', 'Back Off', 'Budget Issue',
-    'Notice Period Issue', 'No Offer', 'Position Closed', 'Offer Declined',
-];
+import { Column, Job, ResumeVersion } from '../types';
 
 export interface FunnelStage {
     name: string;
@@ -67,16 +64,13 @@ export function buildRejectionInsights(jobs: Job[]): { byStatus: Record<string, 
     const items: RejectionInsight[] = [];
 
     jobs.forEach((job) => {
-        (job.interviewStages ?? []).forEach((stage) => {
-            if (!REJECTION_STATUSES.includes(stage.status)) return;
-            byStatus[stage.status] = (byStatus[stage.status] ?? 0) + 1;
-            byCompany[job.companyName] = (byCompany[job.companyName] ?? 0) + 1;
-            items.push({
-                stage: stage.stageName ?? 'Unknown',
-                company: job.companyName,
-                status: stage.status,
-            });
-        });
+        const { outcome, closeReason } = getEditableOutcome(job);
+        if (outcome !== 'closed') return;
+        const reason = closeReason || 'Closed';
+        byStatus[reason] = (byStatus[reason] ?? 0) + 1;
+        byCompany[job.companyName] = (byCompany[job.companyName] ?? 0) + 1;
+        const stages = [...(job.interviewStages ?? [])].sort((x, y) => x.order - y.order);
+        items.push({ stage: stages[stages.length - 1]?.stageName ?? 'Unknown', company: job.companyName, status: reason });
     });
 
     return { byStatus, byCompany, items };
@@ -106,9 +100,9 @@ export function buildResumePerformance(jobs: Job[], resumes: ResumeVersion[]): R
         };
         existing.totalJobs += 1;
         const stages = job.interviewStages ?? [];
-        const pastApplied = stages.some((s) => s.order > 0 || s.status !== 'Pending');
+        const pastApplied = stages.some((s) => s.order > 0);
         if (pastApplied) existing.callbacks += 1;
-        if (stages.some((s) => ['Offer Received', 'Offer Accepted'].includes(s.status))) {
+        if (['offer', 'accepted'].includes(getEditableOutcome(job).outcome)) {
             existing.offers += 1;
         }
         map.set(key, existing);
@@ -125,6 +119,10 @@ export interface OfferComparisonRow {
     offeredFixed?: number;
     offeredVariables?: number;
     offeredRSU?: number;
+    expectedCtc?: number | null;
+    offerDeadline?: string | null;
+    currency?: string;
+    payPeriod?: 'yearly' | 'monthly';
 }
 
 export function buildOfferComparison(jobs: Job[], offerColumnIds: string[]): OfferComparisonRow[] {
@@ -138,11 +136,28 @@ export function buildOfferComparison(jobs: Job[], offerColumnIds: string[]): Off
             offeredFixed: job.offeredCompensationFixed,
             offeredVariables: job.offeredCompensationVariables,
             offeredRSU: job.offeredCompensationRSU,
+            expectedCtc: job.expectedCtc,
+            offerDeadline: job.offerDeadline,
+            currency: job.currency,
+            payPeriod: job.payPeriod,
         }))
         .sort((a, b) => (b.offeredCtc ?? 0) - (a.offeredCtc ?? 0));
 }
 
-export function formatLakhs(amount?: number): string {
-    if (!amount) return '—';
-    return `₹${(amount / 100000).toFixed(1)}L`;
+
+export interface SourceStat { source: string; total: number; replies: number; offers: number; rate: number }
+
+/** Which channels actually get replies: a reply means the application moved past the first stage or reached an offer. */
+export function buildSourceStats(jobs: Job[]): SourceStat[] {
+    const map = new Map<string, SourceStat>();
+    jobs.forEach((job) => {
+        const key = getJobSourceLabel(job.jobSource, job.jobSourceOther) || 'Not set';
+        const row = map.get(key) ?? { source: key, total: 0, replies: 0, offers: 0, rate: 0 };
+        row.total += 1;
+        const outcome = getEditableOutcome(job).outcome;
+        if ((job.interviewStages ?? []).some((st) => st.order > 0) || outcome === 'offer' || outcome === 'accepted') row.replies += 1;
+        if (outcome === 'offer' || outcome === 'accepted') row.offers += 1;
+        map.set(key, row);
+    });
+    return [...map.values()].map((r) => ({ ...r, rate: r.total ? Math.round((r.replies / r.total) * 100) : 0 })).sort((a, b) => b.rate - a.rate || b.total - a.total);
 }

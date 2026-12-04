@@ -90,7 +90,7 @@ export default function OfflinePage() {
 
         
         <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
-          <Button onClick={handleRetry} disabled={isRetrying} className="gap-2 px-6 py-5 text-base bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-600 hover:to-teal-600 border-0 shadow-lg shadow-emerald-500/25 dark:shadow-emerald-500/15 transition-all duration-300 hover:scale-105">
+          <Button onClick={handleRetry} disabled={isRetrying} className="gap-2 px-6 py-5 text-base bg-teal-600 hover:bg-teal-700 border-0 shadow-lg shadow-emerald-500/25 dark:shadow-emerald-500/15 transition-all duration-300 hover:scale-105">
             <RefreshCw className={`h-5 w-5 ${isRetrying ? 'animate-spin' : ''}`}/>
             {isRetrying ? 'Checking...' : 'Try Again'}
           </Button>

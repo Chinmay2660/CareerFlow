@@ -6,7 +6,7 @@ import tsPlugin from '@typescript-eslint/eslint-plugin';
 import tsParser from '@typescript-eslint/parser';
 
 export default [
-  { ignores: ['dist', 'node_modules', 'tailwind.config.js', 'postcss.config.js'] },
+  { ignores: ['dist', 'public', 'node_modules', 'tailwind.config.js', 'postcss.config.js'] },
   js.configs.recommended,
   ...tsPlugin.configs['flat/recommended'],
   {

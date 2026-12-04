@@ -1,524 +1,204 @@
-import { Calendar, dateFnsLocalizer } from 'react-big-calendar';
-import { format, getDay, startOfWeek, addMonths, subMonths, addWeeks, subWeeks, addDays, subDays, endOfWeek } from 'date-fns';
-import { enUS } from 'date-fns/locale/en-US';
-import 'react-big-calendar/lib/css/react-big-calendar.css';
+import { useMemo, useState } from 'react';
+import { addDays, addMinutes, addMonths, addWeeks, eachDayOfInterval, endOfMonth, endOfWeek, format, isSameDay, isSameMonth, isToday, startOfMonth, startOfWeek, subDays, subMonths, subWeeks } from 'date-fns';
+import { Check, MapPin, Users, Video, CalendarClock, ChevronLeft, ChevronRight, Clock, Pencil, Plus } from 'lucide-react';
 import { useJobs } from '../hooks/useJobs';
 import { useAllInterviews } from '../hooks/useAllInterviews';
+import { useInterviews } from '../hooks/useInterviews';
 import { InterviewRound } from '../types';
-import { useState, useMemo } from 'react';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '../components/ui/dialog';
 import InterviewFormDialog from '../components/InterviewFormDialog';
 import RescheduleDialog from '../components/RescheduleDialog';
-import { PageHeader } from '../components/PageHeader';
 import { Button } from '../components/ui/button';
-import { Card, CardContent } from '../components/ui/card';
 import { Skeleton } from '../components/ui/skeleton';
-import { Plus, CalendarClock, Pencil, Download } from 'lucide-react';
-import { downloadIcalFeed } from '../lib/icalExport';
-import { mapInterviewsToCalendarEvents, type CalendarEvent } from '../lib/interviewUtils';
+import { mapInterviewsToCalendarEvents, formatInterviewTime, isInterviewOverdue, type CalendarEvent } from '../lib/interviewUtils';
+import { cn } from '@/lib/utils';
 
-type CalendarView = 'month' | 'week' | 'day';
+type Mode = 'month' | 'week' | 'day';
+const HOUR_PX = 56;
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const WEEK = { weekStartsOn: 1 as const };
 
-function CalendarToolbar({
-    date,
-    view,
-    onDateChange,
-    onViewChange,
-}: {
-    date: Date;
-    view: CalendarView;
-    onDateChange: (date: Date) => void;
-    onViewChange: (view: CalendarView) => void;
-}) {
-    const label = view === 'month'
-        ? format(date, 'MMMM yyyy')
-        : view === 'week'
-            ? `${format(startOfWeek(date), 'MMM d')} – ${format(endOfWeek(date), 'MMM d, yyyy')}`
-            : format(date, 'MMMM d, yyyy');
-
-    const shiftDate = (direction: -1 | 1) => {
-        if (view === 'month') {
-            onDateChange(direction === 1 ? addMonths(date, 1) : subMonths(date, 1));
-            return;
-        }
-        if (view === 'week') {
-            onDateChange(direction === 1 ? addWeeks(date, 1) : subWeeks(date, 1));
-            return;
-        }
-        onDateChange(direction === 1 ? addDays(date, 1) : subDays(date, 1));
-    };
-
-    return (
-        <div className="rbc-toolbar">
-            <span className="rbc-btn-group">
-                <button type="button" onClick={() => onDateChange(new Date())}>Today</button>
-                <button type="button" onClick={() => shiftDate(-1)}>Back</button>
-                <button type="button" onClick={() => shiftDate(1)}>Next</button>
-            </span>
-            <span className="rbc-toolbar-label">{label}</span>
-            <span className="rbc-btn-group">
-                {(['month', 'week', 'day'] as const).map((option) => (
-                    <button
-                        key={option}
-                        type="button"
-                        className={view === option ? 'rbc-active' : undefined}
-                        onClick={() => onViewChange(option)}
-                    >
-                        {option.charAt(0).toUpperCase() + option.slice(1)}
-                    </button>
-                ))}
-            </span>
-        </div>
-    );
+function tone(e: CalendarEvent) {
+    if (e.isCancelled) return { pill: 'bg-slate-100 text-slate-500 line-through dark:bg-slate-800 dark:text-slate-400', dot: 'bg-slate-400', label: 'Cancelled' };
+    if (e.isCompleted) return { pill: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300', dot: 'bg-emerald-500', label: 'Completed' };
+    if (isInterviewOverdue(e.resource)) return { pill: 'bg-red-500/15 text-red-700 dark:text-red-300', dot: 'bg-red-500', label: 'Needs action' };
+    return { pill: 'bg-teal-500/15 text-teal-800 dark:text-teal-300', dot: 'bg-teal-500', label: 'Upcoming' };
 }
 
-const localizer = dateFnsLocalizer({
-    format,
-    startOfWeek,
-    getDay,
-    locales: { 'en-US': enUS },
-});
+/** Hour-by-hour columns (one per day) with each interview placed at its real start and end time. */
+function TimeGrid({ days, eventsOn, selected, onSelect, onAdd, onEdit }: {
+    days: Date[]; eventsOn: (d: Date) => CalendarEvent[]; selected: Date; onSelect: (d: Date) => void; onAdd: (d: Date) => void; onEdit: (i: InterviewRound) => void;
+}) {
+    const all = days.flatMap(eventsOn);
+    const minutes = (d: Date) => d.getHours() * 60 + d.getMinutes();
+    const first = all.length ? Math.min(8, Math.floor(Math.min(...all.map((e) => minutes(e.start))) / 60)) : 8;
+    const last = all.length ? Math.max(19, Math.ceil(Math.max(...all.map((e) => minutes(e.end > e.start ? e.end : addMinutes(e.start, 60)))) / 60)) : 19;
+    const hours = Array.from({ length: Math.min(24, last) - first + 1 }, (_, i) => first + i);
+    const now = new Date();
+    const nowTop = ((minutes(now) - first * 60) / 60) * HOUR_PX;
+    const cols = days.length;
+    return (<div className="overflow-x-auto"><div className="min-w-[520px]">
+      <div className="grid border-b border-slate-100 dark:border-slate-800" style={{ gridTemplateColumns: `56px repeat(${cols}, minmax(0, 1fr))` }}>
+        <div />
+        {days.map((d) => (<button key={d.toISOString()} type="button" onClick={() => onSelect(d)} className={cn('py-2 text-center hover:bg-slate-50 dark:hover:bg-slate-800/50', isSameDay(d, selected) && 'bg-teal-50/70 dark:bg-teal-950/20')}>
+          <span className="block text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">{format(d, 'EEE')}</span>
+          <span className={cn('mx-auto mt-0.5 flex h-8 w-8 items-center justify-center rounded-full text-sm font-semibold', isToday(d) ? 'bg-teal-600 text-white' : 'text-slate-800 dark:text-slate-100')}>{format(d, 'd')}</span>
+          <span className="block text-[11px] text-slate-500 dark:text-slate-400">{eventsOn(d).length} {eventsOn(d).length === 1 ? 'slot' : 'slots'}</span>
+        </button>))}
+      </div>
+      <div className="relative grid" style={{ gridTemplateColumns: `56px repeat(${cols}, minmax(0, 1fr))`, height: hours.length * HOUR_PX }}>
+        <div>{hours.map((h) => <div key={h} style={{ height: HOUR_PX }} className="pr-2 pt-0 text-right text-[11px] text-slate-400 -translate-y-2">{h === first ? '' : format(new Date(2000, 0, 1, h), 'h a')}</div>)}</div>
+        {days.map((d) => {
+          const list = eventsOn(d);
+          // side-by-side lanes for overlapping interviews
+          const lanes: number[] = []; const laneOf = new Map<string, number>();
+          list.forEach((e) => { let l = 0; while (lanes[l] && lanes[l] > e.start.getTime()) l++; lanes[l] = (e.end > e.start ? e.end : addMinutes(e.start, 60)).getTime(); laneOf.set(e.id, l); });
+          const laneCount = Math.max(1, lanes.length);
+          return (<div key={d.toISOString()} className={cn('relative border-l border-slate-100 dark:border-slate-800', isSameDay(d, selected) && 'bg-teal-50/40 dark:bg-teal-950/10')}>
+            {hours.map((h) => (<button key={h} type="button" aria-label={`Add interview ${format(d, 'MMM d')} at ${format(new Date(2000, 0, 1, h), 'h a')}`} onClick={() => { const at = new Date(d); at.setHours(h, 0, 0, 0); onSelect(d); onAdd(at); }}
+              style={{ height: HOUR_PX }} className="block w-full border-t border-slate-100 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/40" />))}
+            {isToday(d) && nowTop >= 0 && nowTop <= hours.length * HOUR_PX && <div className="pointer-events-none absolute inset-x-0 z-10 h-px bg-red-500" style={{ top: nowTop }}><span className="absolute -left-1 -top-1 h-2 w-2 rounded-full bg-red-500" /></div>}
+            {list.map((e) => {
+              const top = ((minutes(e.start) - first * 60) / 60) * HOUR_PX;
+              const end = e.end > e.start ? e.end : addMinutes(e.start, 60);
+              const height = Math.max(30, ((end.getTime() - e.start.getTime()) / 3600000) * HOUR_PX - 2);
+              const lane = laneOf.get(e.id) ?? 0;
+              return (<button key={e.id} type="button" onClick={() => onEdit(e.resource)} title={`${e.job?.companyName ?? 'Interview'} · ${e.resource.stage}`}
+                style={{ top, height, left: `calc(${(lane / laneCount) * 100}% + 2px)`, width: `calc(${100 / laneCount}% - 4px)` }}
+                className={cn('absolute z-[5] overflow-hidden rounded-lg border-l-4 px-2 py-1 text-left text-xs font-medium hover:brightness-95', tone(e).pill, e.isCancelled ? 'border-slate-400' : e.isCompleted ? 'border-emerald-500' : isInterviewOverdue(e.resource) ? 'border-red-500' : 'border-teal-500')}>
+                <span className="block truncate font-semibold">{e.job?.companyName ?? 'Interview'}</span>
+                <span className="block truncate opacity-80">{e.resource.stage} · {format(e.start, 'h:mm')}–{format(end, 'h:mma').toLowerCase()}</span>
+              </button>);
+            })}
+          </div>);
+        })}
+      </div>
+    </div></div>);
+}
 
 export default function CalendarPage() {
     const { jobs = [] } = useJobs();
     const { data: allInterviews = [], isLoading } = useAllInterviews();
-    const [selectedEvent, setSelectedEvent] = useState<InterviewRound | null>(null);
-    const [isFormOpen, setIsFormOpen] = useState(false);
-    const [selectedDate, setSelectedDate] = useState<Date | null>(null);
-    const [selectedEndDate, setSelectedEndDate] = useState<Date | null>(null);
-    const [isListDialogOpen, setIsListDialogOpen] = useState(false);
-    const [listDialogDate, setListDialogDate] = useState<Date | null>(null);
-    const [isRescheduleOpen, setIsRescheduleOpen] = useState(false);
-    const [rescheduleInterview, setRescheduleInterview] = useState<InterviewRound | null>(null);
-    const [calendarView, setCalendarView] = useState<CalendarView>('month');
-    const [calendarDate, setCalendarDate] = useState(() => new Date());
+    const { updateInterview } = useInterviews();
+    const [mode, setMode] = useState<Mode>('month');
+    const [cursor, setCursor] = useState(() => new Date());
+    const [selected, setSelected] = useState(() => new Date());
+    const [editing, setEditing] = useState<InterviewRound | null>(null);
+    const [formOpen, setFormOpen] = useState(false);
+    const [formDate, setFormDate] = useState<Date | null>(null);
+    const [resched, setResched] = useState<InterviewRound | null>(null);
+
     const events = useMemo(() => mapInterviewsToCalendarEvents(allInterviews, jobs), [allInterviews, jobs]);
-
-    const eventsByDate = useMemo(() => {
-        const grouped: Record<string, typeof events> = {};
-        events.forEach((event) => {
-            const dateKey = format(event.start, 'yyyy-MM-dd');
-            grouped[dateKey] ??= [];
-            grouped[dateKey].push(event);
-        });
-        return grouped;
+    const byDay = useMemo(() => {
+        const m = new Map<string, CalendarEvent[]>();
+        events.forEach((e) => { const k = format(e.start, 'yyyy-MM-dd'); m.set(k, [...(m.get(k) ?? []), e]); });
+        m.forEach((list) => list.sort((a, b) => a.start.getTime() - b.start.getTime()));
+        return m;
     }, [events]);
+    const eventsOn = (d: Date) => byDay.get(format(d, 'yyyy-MM-dd')) ?? [];
 
-    const handleSelectSlot = (slotInfo: { start: Date; end: Date }) => {
-        const dateKey = format(slotInfo.start, 'yyyy-MM-dd');
-        const dayEvents = eventsByDate[dateKey] ?? [];
-        if (dayEvents.length >= 1) {
-            setListDialogDate(slotInfo.start);
-            setIsListDialogOpen(true);
-            return;
-        }
-        setSelectedEvent(null);
-        setSelectedDate(slotInfo.start);
-        setSelectedEndDate(slotInfo.end);
-        setIsFormOpen(true);
-    };
+    const days = useMemo(() => mode === 'month'
+        ? eachDayOfInterval({ start: startOfWeek(startOfMonth(cursor), WEEK), end: endOfWeek(endOfMonth(cursor), WEEK) })
+        : mode === 'day' ? [cursor]
+        : eachDayOfInterval({ start: startOfWeek(cursor, WEEK), end: endOfWeek(cursor, WEEK) }), [cursor, mode]);
 
-    const handleSelectEvent = (event: { start?: Date; event?: { start?: Date } }) => {
-        const eventStart = event.start ?? event.event?.start;
-        if (!eventStart || isNaN(new Date(eventStart).getTime())) {
-            return;
-        }
-        setListDialogDate(new Date(eventStart));
-        setIsListDialogOpen(true);
-    };
+    const shift = (dir: -1 | 1) => setCursor((c) => {
+        const n = mode === 'month' ? (dir === 1 ? addMonths(c, 1) : subMonths(c, 1)) : mode === 'week' ? (dir === 1 ? addWeeks(c, 1) : subWeeks(c, 1)) : (dir === 1 ? addDays(c, 1) : subDays(c, 1));
+        if (mode === 'day') setSelected(n);
+        return n;
+    });
+    const goToday = () => { const t = new Date(); setCursor(t); setSelected(t); };
+    const label = mode === 'month' ? format(cursor, 'MMMM yyyy') : mode === 'day' ? format(cursor, 'EEEE, MMM d, yyyy') : `${format(days[0], 'MMM d')} – ${format(days[6], 'MMM d, yyyy')}`;
+    const addOn = (d: Date) => { setEditing(null); setFormDate(d); setFormOpen(true); };
+    const edit = (i: InterviewRound) => { setEditing(i); setFormDate(null); setFormOpen(true); };
+    const dayEvents = eventsOn(selected);
 
-    const eventStyleGetter = (event: { isCancelled: boolean; isCompleted: boolean; isPending: boolean }) => {
-        let backgroundColor = 'hsl(162 72% 45%)';
-        if (event.isCancelled) {
-            backgroundColor = 'hsl(0 84% 60%)';
-        }
-        else if (event.isCompleted) {
-            backgroundColor = 'hsl(142 76% 36%)';
-        }
-        else if (event.isPending) {
-            backgroundColor = 'hsl(38 92% 50%)';
-        }
-        return {
-            style: {
-                backgroundColor,
-                borderRadius: '6px',
-                color: '#ffffff',
-                border: 'none',
-                opacity: 1,
-                fontWeight: 500,
-            },
-        };
-    };
+    if (isLoading) return <Skeleton className="h-[560px] w-full rounded-2xl" />;
 
-    const listDialogEvents = useMemo(() => {
-        if (!listDialogDate) {
-            return [];
-        }
-        return eventsByDate[format(listDialogDate, 'yyyy-MM-dd')] ?? [];
-    }, [listDialogDate, eventsByDate]);
-
-    const getJob = (jobId: string) => jobs.find((j) => j._id === jobId);
-
-    const openRescheduleDialog = (interview: InterviewRound, e?: React.MouseEvent) => {
-        e?.stopPropagation();
-        setRescheduleInterview(interview);
-        setIsRescheduleOpen(true);
-    };
-
-    const handleCalendarViewChange = (nextView: string) => {
-        if (nextView === 'month' || nextView === 'week' || nextView === 'day') {
-            setCalendarView(nextView);
-        }
-    };
-
-    return (
-        <div className="space-y-5 sm:space-y-6">
-            <PageHeader
-                title="Interview Calendar"
-                description="View and manage your interview schedule"
-                actions={(
-                    <>
-                    <Button
-                        variant="outline"
-                        onClick={() => downloadIcalFeed(allInterviews, jobs)}
-                        className="w-full sm:w-auto"
-                    >
-                        <Download className="w-4 h-4 mr-2" />
-                        Export iCal
-                    </Button>
-                    <Button
-                        onClick={() => {
-                            setSelectedEvent(null);
-                            setSelectedDate(new Date());
-                            setIsFormOpen(true);
-                        }}
-                        className="w-full sm:w-auto bg-gradient-to-r from-teal-500 to-emerald-500 hover:from-teal-600 hover:to-emerald-600 text-white"
-                    >
-                        <Plus className="w-4 h-4 mr-2" />
-                        Add Interview
-                    </Button>
-                    </>
-                )}
-            />
-
-            <div className="bg-white dark:bg-slate-900 rounded-xl p-3 sm:p-4 border border-slate-200 dark:border-slate-800 shadow-sm">
-                {!isLoading && (
-                    <CalendarToolbar
-                        date={calendarDate}
-                        view={calendarView}
-                        onDateChange={setCalendarDate}
-                        onViewChange={setCalendarView}
-                    />
-                )}
-                <div className="h-[500px] sm:h-[600px] lg:h-[700px]">
-                    {isLoading ? (
-                        <div className="h-full flex flex-col gap-4">
-                            <div className="flex justify-between">
-                                <Skeleton className="h-9 w-48" />
-                                <Skeleton className="h-9 w-32" />
-                            </div>
-                            <Skeleton className="flex-1 rounded-lg" />
-                        </div>
-                    ) : (
-                        <Calendar
-                            localizer={localizer}
-                            events={events}
-                            startAccessor="start"
-                            endAccessor="end"
-                            onSelectSlot={handleSelectSlot}
-                            onSelectEvent={handleSelectEvent}
-                            selectable
-                            toolbar={false}
-                            view={calendarView}
-                            date={calendarDate}
-                            onNavigate={setCalendarDate}
-                            onView={handleCalendarViewChange}
-                            views={['month', 'week', 'day']}
-                            drilldownView={null}
-                            onDrillDown={(date) => {
-                                handleSelectSlot({ start: date, end: new Date(date.getTime() + 60 * 60 * 1000) });
-                            }}
-                            min={new Date(1970, 0, 1, 0, 0, 0)}
-                            max={new Date(1970, 0, 1, 23, 59, 59)}
-                            scrollToTime={new Date(1970, 0, 1, 0, 0, 0)}
-                            style={{ height: '100%' }}
-                            eventPropGetter={eventStyleGetter}
-                            dayLayoutAlgorithm="no-overlap"
-                            components={{
-                                event: (props: { title: string; event: CalendarEvent }) => (
-                                    <div
-                                        className="text-xs px-1 truncate cursor-pointer text-white"
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            handleSelectEvent({ start: props.event.start });
-                                        }}
-                                    >
-                                        {props.title}
-                                    </div>
-                                ),
-                            }}
-                        />
-                    )}
-                </div>
+    return (<div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <section className="min-w-0 rounded-2xl border border-slate-200/70 bg-white dark:border-slate-800/70 dark:bg-slate-900" aria-label="Interview calendar">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-4 dark:border-slate-800">
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="icon" className="h-9 w-9" onClick={() => shift(-1)} aria-label={`Previous ${mode}`}><ChevronLeft className="h-4 w-4" /></Button>
+            <Button variant="outline" size="icon" className="h-9 w-9" onClick={() => shift(1)} aria-label={`Next ${mode}`}><ChevronRight className="h-4 w-4" /></Button>
+            <h2 className="ml-1 min-w-[10rem] text-lg font-semibold text-slate-900 dark:text-white" aria-live="polite">{label}</h2>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" className="h-9" onClick={goToday}>Today</Button>
+            <div className="inline-flex rounded-lg border border-slate-200 p-0.5 dark:border-slate-700" role="group" aria-label="Calendar range">
+              {(['month', 'week', 'day'] as const).map((m) => (<button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)}
+                className={cn('min-h-[32px] rounded-md px-3 text-sm font-medium capitalize transition-colors', mode === m ? 'bg-teal-600 text-white' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800')}>{m}</button>))}
             </div>
+          </div>
+        </header>
 
-            <style>{`
-        .rbc-toolbar {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 16px;
-          margin-bottom: 24px;
-          justify-content: center;
-          align-items: center;
-        }
-        .rbc-toolbar > .rbc-btn-group:first-child {
-          order: 1;
-          width: 100%;
-          justify-content: center;
-        }
-        .rbc-toolbar-label {
-          order: 2;
-          width: 100%;
-          text-align: center;
-          font-size: 18px;
-          font-weight: 600;
-          padding: 4px 0;
-        }
-        .rbc-toolbar > .rbc-btn-group:last-child {
-          order: 3;
-          width: 100%;
-          justify-content: center;
-        }
-        .rbc-btn-group {
-          display: flex;
-          gap: 4px;
-        }
-        .rbc-btn-group + .rbc-btn-group {
-          margin-left: 0;
-        }
-
-        @media (min-width: 768px) {
-          .rbc-toolbar {
-            flex-wrap: nowrap;
-            justify-content: space-between;
-            gap: 20px;
-            margin-bottom: 28px;
-          }
-          .rbc-toolbar > .rbc-btn-group:first-child {
-            order: 1;
-            width: auto;
-          }
-          .rbc-toolbar-label {
-            order: 2;
-            width: auto;
-            flex: 1;
-            padding: 0;
-          }
-          .rbc-toolbar > .rbc-btn-group:last-child {
-            order: 3;
-            width: auto;
-          }
-        }
-
-        .rbc-day-slot .rbc-events-container {
-          margin-right: 0 !important;
-        }
-        .rbc-day-slot .rbc-event, 
-        .rbc-day-slot .rbc-background-event {
-          width: 100% !important;
-          left: 0 !important;
-          right: 0 !important;
-          max-width: 100% !important;
-        }
-        .rbc-event {
-          border: none !important;
-          font-size: 12px !important;
-        }
-        .rbc-event-label {
-          display: none !important;
-        }
-        .rbc-event-content {
-          width: 100%;
-          font-size: 12px;
-          line-height: 1.4;
-        }
-        .rbc-time-slot {
-          min-height: 20px;
-        }
-
-        .dark .rbc-calendar {
-          background-color: transparent;
-        }
-        .dark .rbc-month-view {
-          border: 1px solid #475569 !important;
-          background-color: transparent;
-        }
-        .dark .rbc-month-view,
-        .dark .rbc-time-view,
-        .dark .rbc-time-header,
-        .dark .rbc-time-content,
-        .dark .rbc-timeslot-group,
-        .dark .rbc-time-gutter,
-        .dark .rbc-day-slot,
-        .dark .rbc-month-row,
-        .dark .rbc-day-bg,
-        .dark .rbc-row-bg,
-        .dark .rbc-row-content,
-        .dark .rbc-date-cell {
-          border-color: #475569 !important;
-          background-color: transparent;
-        }
-        .dark .rbc-time-header-content {
-          border-color: #475569 !important;
-        }
-        .dark .rbc-header {
-          color: #e2e8f0;
-          border-color: #475569 !important;
-          background-color: #0f172a !important;
-          padding: 8px 4px;
-        }
-        .dark .rbc-month-row {
-          border-top: 1px solid #475569 !important;
-        }
-        .dark .rbc-month-row + .rbc-month-row {
-          border-color: #475569 !important;
-        }
-        .dark .rbc-day-bg {
-          background-color: transparent !important;
-        }
-        .dark .rbc-day-bg + .rbc-day-bg {
-          border-left: 1px solid #475569 !important;
-        }
-        .dark .rbc-off-range-bg {
-          background-color: rgba(15, 23, 42, 0.6) !important;
-        }
-        .dark .rbc-off-range {
-          color: #64748b;
-        }
-        .dark .rbc-today {
-          background-color: rgba(45, 212, 191, 0.08) !important;
-        }
-        .dark .rbc-current-time-indicator {
-          background-color: #14b8a6;
-        }
-        .dark .rbc-label {
-          color: #94a3b8;
-        }
-        .dark .rbc-allday-cell {
-          border-color: #475569 !important;
-        }
-        .dark .rbc-row-segment {
-          border-color: #475569 !important;
-        }
-        .dark .rbc-date-cell {
-          color: #e2e8f0;
-          padding: 4px 8px;
-        }
-        .dark .rbc-button-link {
-          color: #e2e8f0;
-        }
-        .dark .rbc-show-more {
-          color: #14b8a6;
-        }
-        
-      `}</style>
-
-            <InterviewFormDialog
-                open={isFormOpen}
-                onOpenChange={setIsFormOpen}
-                interview={selectedEvent}
-                defaultDate={selectedDate}
-                defaultEndDate={selectedEndDate}
-                onSuccess={() => {
-                    setSelectedEvent(null);
-                    setSelectedDate(null);
-                    setSelectedEndDate(null);
-                }}
-            />
-
-            <Dialog open={isListDialogOpen} onOpenChange={setIsListDialogOpen}>
-                <DialogContent onClose={() => setIsListDialogOpen(false)} className="max-w-lg max-h-[80vh] overflow-y-auto">
-                    <DialogHeader>
-                        <DialogTitle>
-                            Interviews on {listDialogDate ? format(listDialogDate, 'EEEE, MMM d, yyyy') : ''}
-                        </DialogTitle>
-                    </DialogHeader>
-                    <div className="space-y-3 mt-4">
-                        {listDialogEvents.map((event) => {
-                            const interview = event.resource;
-                            const job = event.job;
-                            const timeStr = interview.time?.trim()
-                                ? format(new Date(`${format(event.start, 'yyyy-MM-dd')}T${interview.time.length === 5 ? interview.time : `${interview.time}:00`}`), 'h:mm a')
-                                : '9:00 AM';
-                            return (
-                                <Card key={interview._id} className="hover:shadow-md transition-shadow border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/50 group">
-                                    <CardContent className="p-4">
-                                        <div className="flex items-start justify-between gap-3">
-                                            <div className="flex-1 min-w-0">
-                                                <div className="flex items-center gap-2 mb-1">
-                                                    <h4 className="font-semibold text-slate-900 dark:text-white truncate">
-                                                        {job?.companyName || 'Unknown'} - {interview.stage}
-                                                    </h4>
-                                                    <span className={`flex-shrink-0 px-2 py-0.5 rounded text-xs font-medium text-white capitalize ${interview.status === 'cancelled' ? 'bg-red-500' :
-                                                        interview.status === 'completed' ? 'bg-green-500' : 'bg-amber-500'}`}>
-                                                        {interview.status}
-                                                    </span>
-                                                </div>
-                                                <p className="text-sm text-slate-500 dark:text-slate-400">{timeStr}</p>
-                                                {job && <p className="text-sm text-slate-500 dark:text-slate-400">Role: {job.role}</p>}
-                                            </div>
-                                            <div className="flex items-center gap-1">
-                                                {interview.status === 'pending' && (
-                                                    <Button variant="ghost" size="sm" className="text-teal-600 hover:text-teal-700 hover:bg-teal-50 dark:text-teal-400 dark:hover:text-teal-300 dark:hover:bg-teal-900/20" onClick={(e) => openRescheduleDialog(interview, e)} title="Reschedule">
-                                                        <CalendarClock className="w-4 h-4" />
-                                                    </Button>
-                                                )}
-                                                <Button variant="ghost" size="sm" className="text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white" onClick={(e) => {
-                                                    e.stopPropagation();
-                                                    setSelectedEvent(interview);
-                                                    setSelectedDate(null);
-                                                    setIsListDialogOpen(false);
-                                                    setIsFormOpen(true);
-                                                }} title="Edit">
-                                                    <Pencil className="w-4 h-4" />
-                                                </Button>
-                                            </div>
-                                        </div>
-                                    </CardContent>
-                                </Card>
-                            );
-                        })}
-                    </div>
-                    {listDialogDate && (
-                        <div className="mt-4 pt-4 border-t border-slate-200 dark:border-slate-700">
-                            <Button
-                                onClick={() => {
-                                    setSelectedEvent(null);
-                                    setSelectedDate(listDialogDate);
-                                    setSelectedEndDate(new Date(listDialogDate.getTime() + 60 * 60 * 1000));
-                                    setIsListDialogOpen(false);
-                                    setIsFormOpen(true);
-                                }}
-                                className="w-full bg-gradient-to-r from-teal-500 to-emerald-500 hover:from-teal-600 hover:to-emerald-600 text-white"
-                            >
-                                <Plus className="w-4 h-4 mr-2" />
-                                Add Interview
-                            </Button>
-                        </div>
-                    )}
-                </DialogContent>
-            </Dialog>
-
-            <RescheduleDialog
-                open={isRescheduleOpen}
-                onOpenChange={setIsRescheduleOpen}
-                interview={rescheduleInterview}
-                job={rescheduleInterview ? getJob(rescheduleInterview.jobId) : null}
-                onSuccess={() => {
-                    setRescheduleInterview(null);
-                    setIsListDialogOpen(false);
-                }}
-            />
+        {mode !== 'month' ? <TimeGrid days={days} eventsOn={eventsOn} selected={selected} onSelect={(d) => { setSelected(d); }} onAdd={addOn} onEdit={edit} /> : (<>
+        <div className="grid grid-cols-7 border-b border-slate-100 text-center text-xs font-medium uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:text-slate-400">
+          {WEEKDAYS.map((d) => <div key={d} className="py-2">{d}</div>)}
         </div>
-    );
+        <div className="grid grid-cols-7">
+          {days.map((day, idx) => {
+            const list = eventsOn(day);
+            const outside = mode === 'month' && !isSameMonth(day, cursor);
+            const isSel = isSameDay(day, selected);
+            const max = mode === 'month' ? 3 : 8;
+            return (<div key={day.toISOString()} role="button" tabIndex={0} aria-label={`${format(day, 'EEEE, MMMM d')}, ${list.length} interviews`} aria-pressed={isSel}
+              onClick={() => setSelected(day)} onDoubleClick={() => addOn(day)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelected(day); } }}
+              className={cn('group relative flex cursor-pointer flex-col gap-1 border-b border-slate-100 p-1.5 text-left transition-colors hover:bg-slate-50 focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-teal-500 dark:border-slate-800 dark:hover:bg-slate-800/50',
+                mode === 'month' ? 'min-h-[64px] sm:min-h-[112px]' : 'min-h-[240px]', idx % 7 !== 6 && 'border-r', outside && 'bg-slate-50/60 text-slate-400 dark:bg-slate-950/40', isSel && 'bg-teal-50/70 dark:bg-teal-950/20')}>
+              <div className="flex items-center justify-between">
+                <span className={cn('flex h-7 w-7 items-center justify-center rounded-full text-sm font-medium', isToday(day) ? 'bg-teal-600 text-white' : outside ? 'text-slate-400' : 'text-slate-700 dark:text-slate-200', isSel && !isToday(day) && 'ring-2 ring-teal-500')}>{format(day, 'd')}</span>
+                <button type="button" tabIndex={-1} onClick={(e) => { e.stopPropagation(); addOn(day); }} aria-label={`Add interview on ${format(day, 'MMM d')}`} className="hidden h-6 w-6 items-center justify-center rounded-md text-slate-400 opacity-0 hover:bg-slate-200 hover:text-slate-700 group-hover:opacity-100 sm:flex dark:hover:bg-slate-700"><Plus className="h-3.5 w-3.5" /></button>
+              </div>
+              {/* phones: dots only; larger screens: labelled pills */}
+              <div className="flex flex-wrap gap-0.5 sm:hidden">{list.slice(0, 4).map((e) => <span key={e.id} className={cn('h-1.5 w-1.5 rounded-full', tone(e).dot)} />)}</div>
+              <ul className="hidden min-w-0 flex-col gap-1 sm:flex">
+                {list.slice(0, max).map((e) => (<li key={e.id}>
+                  <button type="button" onClick={(ev) => { ev.stopPropagation(); setSelected(day); edit(e.resource); }} title={`${e.job?.companyName ?? 'Interview'} · ${e.resource.stage} · ${formatInterviewTime(e.resource)}`}
+                    className={cn('flex w-full min-w-0 items-center gap-1 truncate rounded-md px-1.5 py-1 text-left text-xs font-medium hover:brightness-95', tone(e).pill)}>
+                    <span className="shrink-0 tabular-nums opacity-80">{format(e.start, 'h:mma').toLowerCase()}</span><span className="truncate">{e.job?.companyName ?? 'Interview'}</span>
+                  </button></li>))}
+                {list.length > max && <li className="px-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">+{list.length - max} more</li>}
+              </ul>
+            </div>);
+          })}
+        </div>
+        </>)}
+        <footer className="flex flex-wrap items-center gap-x-5 gap-y-1 px-4 py-3 text-xs text-slate-500 dark:text-slate-400">
+          {[['bg-teal-500', 'Upcoming'], ['bg-red-500', 'Needs action'], ['bg-emerald-500', 'Completed'], ['bg-slate-400', 'Cancelled']].map(([c, l]) => <span key={l} className="inline-flex items-center gap-1.5"><span className={cn('h-2 w-2 rounded-full', c)} />{l}</span>)}
+          <span className="ml-auto hidden sm:inline">Click a time slot (week/day) or double-click a day to add an interview</span>
+        </footer>
+      </section>
+
+      <aside className="h-fit rounded-2xl border border-slate-200/70 bg-white dark:border-slate-800/70 dark:bg-slate-900 xl:sticky xl:top-6" aria-label="Selected day">
+        <header className="flex items-start justify-between gap-3 border-b border-slate-100 p-4 dark:border-slate-800">
+          <div><p className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">{isToday(selected) ? 'Today' : format(selected, 'EEEE')}</p>
+            <h3 className="text-lg font-semibold text-slate-900 dark:text-white">{format(selected, 'MMMM d, yyyy')}</h3></div>
+          <Button size="sm" className="h-9 gap-1.5 bg-teal-600 text-white hover:bg-teal-700" onClick={() => addOn(selected)}><Plus className="h-4 w-4" />Add</Button>
+        </header>
+        <div className="p-4">
+          {dayEvents.length === 0 ? (<div className="flex flex-col items-center gap-2 py-8 text-center"><span className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-400 dark:bg-slate-800"><CalendarClock className="h-5 w-5" /></span><p className="text-sm text-slate-500 dark:text-slate-400">No interviews on this day.</p></div>)
+            : (<ul className="space-y-3">{dayEvents.map((e) => {
+                const t = tone(e); const i = e.resource;
+                return (<li key={e.id} className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0"><p className="truncate text-sm font-semibold text-slate-900 dark:text-white">{e.job?.companyName ?? 'Unknown company'}</p><p className="truncate text-xs text-slate-500 dark:text-slate-400">{e.job?.role}</p></div>
+                    <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-xs font-medium', t.pill.replace('line-through', ''))}>{t.label}</span>
+                  </div>
+                  <p className="mt-2 flex items-center gap-3 text-xs text-slate-600 dark:text-slate-300"><span className="rounded-md bg-slate-100 px-2 py-0.5 font-medium dark:bg-slate-800">{i.stage}</span><span className="inline-flex items-center gap-1"><Clock className="h-3.5 w-3.5" />{formatInterviewTime(i)}</span></p>
+                  {(i.interviewers || i.location) && <p className="mt-2 space-y-0.5 text-xs text-slate-600 dark:text-slate-300">{i.interviewers && <span className="flex items-center gap-1.5"><Users className="h-3.5 w-3.5 text-slate-400" />{i.interviewers}</span>}{i.location && <span className="flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5 text-slate-400" />{i.location}</span>}</p>}
+                  {i.notesMarkdown && <p className="mt-2 line-clamp-2 text-xs text-slate-500 dark:text-slate-400">{i.notesMarkdown}</p>}
+                  <div className="mt-3 flex items-center gap-1.5">
+                    {i.meetingLink && i.status === 'pending' && <a href={/^https?:\/\//i.test(i.meetingLink) ? i.meetingLink : `https://${i.meetingLink}`} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-teal-600 px-3 text-sm font-medium text-white hover:bg-teal-700"><Video className="h-4 w-4" />Join</a>}
+                    {i.status === 'pending' && <Button variant="outline" size="sm" className="h-9 flex-1 gap-1.5" onClick={() => updateInterview({ id: i._id, status: 'completed' })}><Check className="h-4 w-4" />Done</Button>}
+                    {i.status === 'pending' && <Button variant="ghost" size="sm" className="h-9 w-9 p-0" onClick={() => setResched(i)} aria-label="Reschedule" title="Reschedule"><CalendarClock className="h-4 w-4" /></Button>}
+                    <Button variant="ghost" size="sm" className={cn('h-9 p-0', i.status === 'pending' ? 'w-9' : 'flex-1 gap-1.5 px-3')} onClick={() => edit(i)} aria-label="Edit" title="Edit"><Pencil className="h-4 w-4" />{i.status !== 'pending' && 'Edit'}</Button>
+                  </div>
+                </li>);
+              })}</ul>)}
+        </div>
+      </aside>
+
+      <InterviewFormDialog open={formOpen} onOpenChange={setFormOpen} interview={editing} defaultDate={formDate} defaultEndDate={formDate ? new Date(formDate.getTime() + 3600000) : null} onSuccess={() => { setEditing(null); setFormDate(null); }} />
+      <RescheduleDialog open={resched !== null} onOpenChange={(o) => { if (!o) setResched(null); }} interview={resched} job={resched ? jobs.find((j) => j._id === resched.jobId) ?? null : null} onSuccess={() => setResched(null)} />
+    </div>);
 }

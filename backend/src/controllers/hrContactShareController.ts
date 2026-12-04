@@ -4,8 +4,8 @@ import { AuthRequest } from '../middleware/auth';
 import HrContact, { IHrContact } from '../models/HrContact';
 import HrContactShare from '../models/HrContactShare';
 import { Request } from 'express';
+import { sortHrContacts } from './hrContactController';
 
-const HR_CONTACT_LIST_SORT = { companyName: 1 as const, createdAt: -1 as const };
 
 function generateShareToken(): string {
     return crypto.randomBytes(24).toString('base64url');
@@ -19,12 +19,10 @@ function buildShareUrl(token: string): string {
 function toPublicContact(doc: IHrContact) {
     return {
         companyName: doc.companyName ?? '',
-        intermediaryCompanyName: doc.intermediaryCompanyName,
         hrName: doc.hrName ?? '',
         phone: doc.phone ?? '',
         email: doc.email,
         noticePeriodLwdNote: doc.noticePeriodLwdNote,
-        companyType: doc.companyType,
     };
 }
 
@@ -107,9 +105,7 @@ export const getPublicHrContacts = async (req: Request, res: Response) => {
         if (!share) {
             return res.status(404).json({ success: false, error: 'Share link not found or disabled' });
         }
-        const contacts = await HrContact.find({ userId: share.userId, shareable: true })
-            .sort(HR_CONTACT_LIST_SORT)
-            .lean();
+        const contacts = sortHrContacts(await HrContact.find({ userId: share.userId, shareable: true }).lean());
         return res.json({
             success: true,
             hrContacts: contacts.map((c) => toPublicContact(c)),

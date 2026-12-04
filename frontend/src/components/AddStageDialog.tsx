@@ -3,6 +3,7 @@ import { useColumns } from '../hooks/useColumns';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 import { Label } from './ui/label';
+import DirtyGuard from './DirtyGuard';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog';
 import { toast } from 'sonner';
 const PRESET_COLORS = [
@@ -48,13 +49,14 @@ export default function AddStageDialog({ open, onOpenChange, onSuccess }: AddSta
     };
     return (<Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent onClose={handleClose}>
+        <DirtyGuard dirty={title.trim() !== ''} />
         <DialogHeader>
           <DialogTitle>Add New Stage</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
           <div>
             <Label htmlFor="stageTitle">Stage Title</Label>
-            <Input id="stageTitle" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g., Technical Interview" onKeyDown={(e) => {
+            <Input id="stageTitle" data-autofocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g., Technical Interview" onKeyDown={(e) => {
             if (e.key === 'Enter') {
                 e.preventDefault();
                 handleCreate();
@@ -69,7 +71,6 @@ export default function AddStageDialog({ open, onOpenChange, onSuccess }: AddSta
             <div className="flex items-center gap-2 mt-3">
               <Label className="text-sm text-muted-foreground">Custom:</Label>
               <Input type="text" value={color} onChange={(e) => setColor(e.target.value)} placeholder="#14b8a6" className="w-28 h-9 font-mono text-sm"/>
-              <input type="color" value={color} onChange={(e) => setColor(e.target.value)} className="w-9 h-9 rounded cursor-pointer border-0"/>
             </div>
           </div>
           <div className="flex justify-end gap-2">

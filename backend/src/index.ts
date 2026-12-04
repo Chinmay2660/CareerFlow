@@ -19,6 +19,8 @@ import resumeRoutes from "./routes/resumes";
 import hrContactRoutes from "./routes/hrContacts";
 import publicRoutes from "./routes/publicHrContacts";
 import "./config/passport";
+import { assertEncryptionConfigured } from "./lib/fieldEncryption";
+assertEncryptionConfigured();
 const app = express();
 const PORT = process.env.PORT || 8000;
 if (process.env.VERCEL || process.env.RAILWAY_ENVIRONMENT || process.env.TRUST_PROXY === "1") {
@@ -41,18 +43,20 @@ app.use(cors({
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'Cookie'],
 }));
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ extended: true, limit: '10mb' }));
+app.use(express.json({ limit: '1mb' }));
+app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 app.use(sanitizeInput);
 app.use(csrfProtection);
 app.get("/health", (_req, res) => {
     res.json({ status: "ok" });
 });
 app.use(apiLimiter);
+// Account data is per user: never let a shared cache keep it, but let the browser revalidate (ETag -> 304 saves the body)
+app.use((req, res, next) => {
+    if (req.method === 'GET') res.setHeader('Cache-Control', 'private, no-cache');
+    next();
+});
 app.use(passport.initialize());
-if (process.env.VERCEL !== '1') {
-    app.use("/uploads", express.static(path.join(process.cwd(), "uploads")));
-}
 app.use("/auth", authRoutes);
 app.use("/columns", columnRoutes);
 app.use("/jobs", jobRoutes);
@@ -65,14 +69,6 @@ app.get("/", (req, res) => {
         message: "CareerFlow API",
         status: "running",
         version: "1.0.0"
-    });
-});
-app.get("/auth/test", (req, res) => {
-    res.json({
-        oauthConfigured: !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
-        clientId: process.env.GOOGLE_CLIENT_ID ? `${process.env.GOOGLE_CLIENT_ID.substring(0, 20)}...` : 'Not set',
-        callbackUrl: process.env.GOOGLE_CALLBACK_URL,
-        frontendUrl: process.env.FRONTEND_URL
     });
 });
 app.use((req, res, next) => {

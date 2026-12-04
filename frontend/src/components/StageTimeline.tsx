@@ -24,7 +24,7 @@ function StageTimeline({ job, compact = false }: StageTimelineProps) {
             })
             .join(' → ');
         return (
-            <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-snug truncate" title={summary}>
+            <p className="text-xs text-slate-500 dark:text-slate-400 leading-snug truncate" title={summary}>
                 {summary}
             </p>
         );

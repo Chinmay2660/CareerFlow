@@ -1,10 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { useJobs } from './useJobs';
 import { ALL_INTERVIEWS_QUERY_KEY } from './useAllInterviews';
 import { getInterviewDate, isInterviewOverdue, isInterviewPast } from '../lib/interviewUtils';
 import { differenceInHours, startOfDay } from 'date-fns';
-import { InterviewRound } from '../types';
+import { HrContactRecord, InterviewRound } from '../types';
 
 const REMINDER_STORAGE_KEY = 'interview-reminders-sent';
 const CHECK_INTERVAL_MS = 5 * 60 * 1000;
@@ -29,17 +29,31 @@ function markSent(interviewId: string): void {
     localStorage.setItem(REMINDER_STORAGE_KEY, JSON.stringify([...sent]));
 }
 
+const REMINDERS_EVENT = 'careerflow:reminders-changed';
+
+/** Interview reminders use browser notifications, which we only request when the user asks for them. */
+export function useReminderPermission() {
+    const supported = typeof Notification !== 'undefined';
+    const [permission, setPermission] = useState<NotificationPermission>(supported ? Notification.permission : 'denied');
+    const enable = async () => {
+        if (!supported) return;
+        const result = await Notification.requestPermission();
+        setPermission(result);
+        window.dispatchEvent(new Event(REMINDERS_EVENT));
+    };
+    return { supported, permission, enable };
+}
+
 export function useInterviewReminders(): void {
     const queryClient = useQueryClient();
     const { jobs = [] } = useJobs();
-    const permissionRequested = useRef(false);
+    const [permissionTick, setPermissionTick] = useState(0);
 
+    // Re-evaluate when the user enables reminders from the UI (we never prompt on load)
     useEffect(() => {
-        if (permissionRequested.current || typeof Notification === 'undefined') return;
-        permissionRequested.current = true;
-        if (Notification.permission === 'default') {
-            void Notification.requestPermission();
-        }
+        const bump = () => setPermissionTick((t) => t + 1);
+        window.addEventListener(REMINDERS_EVENT, bump);
+        return () => window.removeEventListener(REMINDERS_EVENT, bump);
     }, []);
 
     useEffect(() => {
@@ -72,12 +86,29 @@ export function useInterviewReminders(): void {
                 new Notification(title, { body, tag: interview._id });
                 markSent(interview._id);
             });
+
+            // Follow-ups due today (or overdue) for applications and recruiters: one notification each per day
+            const notifyOnce = (id: string, title: string, body: string) => {
+                if (getSentIds().has(`${id}:${startOfDay(now).toISOString()}`)) return;
+                new Notification(title, { body, tag: id });
+                markSent(id);
+            };
+            jobs.forEach((job) => {
+                if (job.nextActionDate && startOfDay(new Date(job.nextActionDate)) <= startOfDay(now) && job.outcome !== 'closed') {
+                    notifyOnce(`job-${job._id}`, 'Follow up due', `${job.companyName} — ${job.role}`);
+                }
+            });
+            (queryClient.getQueryData<HrContactRecord[]>(['hr-contacts', 'all']) ?? []).forEach((c) => {
+                if (c.nextFollowUpAt && startOfDay(new Date(c.nextFollowUpAt)) <= startOfDay(now)) {
+                    notifyOnce(`contact-${c._id}`, 'Recruiter follow-up due', `${c.hrName || c.companyName || 'Contact'}${c.companyName ? ` · ${c.companyName}` : ''}`);
+                }
+            });
         };
 
         check();
         const interval = setInterval(check, CHECK_INTERVAL_MS);
         const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
-            if (event.type === 'updated' && event.query.queryKey[0] === 'interviews') {
+            if (event.type === 'updated' && (event.query.queryKey[0] === 'interviews' || event.query.queryKey[0] === 'hr-contacts')) {
                 check();
             }
         });
@@ -85,5 +116,5 @@ export function useInterviewReminders(): void {
             clearInterval(interval);
             unsubscribe();
         };
-    }, [queryClient, jobs]);
+    }, [queryClient, jobs, permissionTick]);
 }

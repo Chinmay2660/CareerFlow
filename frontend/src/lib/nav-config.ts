@@ -1,8 +1,8 @@
 import {
     Briefcase,
-    Calendar,
     FileText,
     Phone,
+    Sun,
     Users,
     Zap,
     type LucideIcon,
@@ -22,8 +22,8 @@ export function isExternalNavItem(item: NavItem): boolean {
 }
 
 export const NAV_ITEMS: NavItem[] = [
-    { path: '/dashboard', icon: Briefcase, label: 'Board' },
-    { path: '/dashboard/calendar', icon: Calendar, label: 'Calendar' },
+    { path: '/dashboard', icon: Sun, label: 'Dashboard' },
+    { path: '/dashboard/board', icon: Briefcase, label: 'Board' },
     { path: '/dashboard/interviews', icon: Users, label: 'Interviews' },
     { path: '/dashboard/hr-contacts', icon: Phone, label: 'HR Contacts' },
     { path: '/dashboard/resumes', icon: FileText, label: 'Resumes' },

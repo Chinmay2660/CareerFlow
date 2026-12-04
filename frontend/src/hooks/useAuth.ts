@@ -7,6 +7,7 @@ import { useAuthStore } from '../store/useAuthStore';
 import { User } from '../types';
 import { getApiBaseUrl } from '../lib/apiBase';
 import { clearPersistedSession, commitLoggedInUser } from '../lib/sessionStorage';
+import { clearQueryCache } from '../lib/queryPersist';
 
 export const useAuth = () => {
     const { setUser } = useAuthStore();
@@ -74,7 +75,7 @@ export const useAuth = () => {
         onSuccess: () => {
             clearPersistedSession();
             useAuthStore.getState().logout();
-            queryClient.clear();
+            void clearQueryCache(queryClient);
             navigate('/', { replace: true });
         },
     });

@@ -8,8 +8,10 @@ const limiterDefaults = {
     legacyHeaders: false,
 };
 
+/** On by default in production (set RATE_LIMIT_ENABLED=false to opt out); off in local development unless enabled. */
 function isRateLimitEnabled(): boolean {
-    return process.env.RATE_LIMIT_ENABLED === 'true';
+    if (process.env.RATE_LIMIT_ENABLED !== undefined) return process.env.RATE_LIMIT_ENABLED === 'true';
+    return process.env.NODE_ENV === 'production' || process.env.VERCEL === '1';
 }
 
 function isAuthRateLimitEnabled(): boolean {
@@ -105,5 +107,17 @@ export const publicShareLimiter = rateLimit({
     message: {
         success: false,
         error: 'Too many requests, please try again later.',
+    },
+});
+
+/** Every demo visit creates an account and ~40 documents, so successful attempts count too (unlike authLimiter). */
+export const guestLimiter = rateLimit({
+    ...limiterDefaults,
+    skip: (_req) => !isRateLimitEnabled(),
+    windowMs: 60 * 60 * 1000,
+    max: 12,
+    message: {
+        success: false,
+        error: 'Too many demo sessions from this network. Please try again later.',
     },
 });

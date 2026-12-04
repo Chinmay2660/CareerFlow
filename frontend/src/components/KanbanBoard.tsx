@@ -1,13 +1,13 @@
-import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, PointerSensor, TouchSensor, useSensor, useSensors, pointerWithin, rectIntersection, CollisionDetection, } from '@dnd-kit/core';
-import { SortableContext, verticalListSortingStrategy, arrayMove } from '@dnd-kit/sortable';
+import { DndContext, DragEndEvent, DragOverlay, DragStartEvent, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors, pointerWithin, rectIntersection, CollisionDetection, } from '@dnd-kit/core';
+import { SortableContext, horizontalListSortingStrategy, verticalListSortingStrategy, arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable';
 import { useState, memo, useMemo, useCallback } from 'react';
 import { useColumns } from '../hooks/useColumns';
 import { useJobs } from '../hooks/useJobs';
-import { useResumes } from '../hooks/useResumes';
 import KanbanColumn from './KanbanColumn';
-import JobCard from './JobCard';
+import JobSummary from './JobSummary';
 import { Job, Column } from '../types';
 import { Skeleton } from './ui/skeleton';
+import { toast } from 'sonner';
 
 interface KanbanBoardProps {
     filteredJobs?: Job[];
@@ -17,19 +17,27 @@ function KanbanBoard({ filteredJobs }: KanbanBoardProps) {
     const { columns = [], isLoading: columnsLoading, updateColumn } = useColumns();
     const { jobs: allJobs = [], moveJob, reorderJobs, isLoading: jobsLoading } = useJobs();
     const jobs = filteredJobs ?? allJobs;
-    useResumes();
     const [activeJob, setActiveJob] = useState<Job | null>(null);
     const [activeColumn, setActiveColumn] = useState<Column | null>(null);
-    const sensors = useSensors(useSensor(PointerSensor, {
-        activationConstraint: {
-            distance: 8,
-        },
+    // Mouse and touch are separate sensors so a finger can still scroll the board (touch needs a short press to drag).
+    const sensors = useSensors(useSensor(MouseSensor, {
+        activationConstraint: { distance: 8 },
     }), useSensor(TouchSensor, {
-        activationConstraint: {
-            delay: 200,
-            tolerance: 8,
-        },
-    }));
+        activationConstraint: { delay: 250, tolerance: 6 },
+    }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
+    const moveWithUndo = (job: Job, targetColumnId: string, onMoved?: () => void) => {
+        const from = job.columnId;
+        const toTitle = columns.find((c: Column) => c._id === targetColumnId)?.title ?? 'stage';
+        moveJob({ id: job._id, columnId: targetColumnId }, {
+            onSuccess: () => {
+                onMoved?.();
+                toast(`${job.companyName} moved to ${toTitle}`, {
+                    duration: 6000,
+                    action: { label: 'Undo', onClick: () => moveJob({ id: job._id, columnId: from }) },
+                });
+            },
+        });
+    };
     const collisionDetection: CollisionDetection = (args) => {
         const pointerCollisions = pointerWithin(args);
         if (pointerCollisions.length > 0) {
@@ -124,23 +132,27 @@ function KanbanBoard({ filteredJobs }: KanbanBoardProps) {
                     }
                 }
                 else {
-                    moveJob({ id: activeId, columnId: overJobObj.columnId });
+                    // Drop it where the pointer is: move first (server appends), then restore the intended order.
+                    const targetJobs = columnJobsMap.get(overJobObj.columnId) || [];
+                    const ids = targetJobs.map((j: Job) => j._id);
+                    ids.splice(Math.max(0, ids.indexOf(overId)), 0, activeId);
+                    moveWithUndo(activeJobObj, overJobObj.columnId, () => reorderJobs(ids));
                 }
                 return;
             }
             if (overId.startsWith('column-')) {
                 const targetColumnId = overId.replace('column-', '');
                 if (activeJobObj.columnId !== targetColumnId) {
-                    moveJob({ id: activeId, columnId: targetColumnId });
+                    moveWithUndo(activeJobObj, targetColumnId);
                 }
             }
         }
-    }, [jobs, moveJob, reorderJobs, sortedColumns, updateColumn, columnJobsMap]);
+    }, [jobs, moveJob, reorderJobs, sortedColumns, updateColumn, columnJobsMap, columns]);
     if (columnsLoading || jobsLoading) {
         return (<div className="overflow-x-auto pb-4 -mx-4 px-4">
         <div className="flex gap-4 min-w-max">
           {[1, 2, 3, 4].map((i) => (<div key={i} className="bg-muted/50 rounded-lg p-4 w-[calc(100vw-32px)] sm:w-[300px] shrink-0">
-              <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center justify-between mb-3">
                 <Skeleton className="h-6 w-24"/>
                 <Skeleton className="h-6 w-8"/>
               </div>
@@ -156,7 +168,7 @@ function KanbanBoard({ filteredJobs }: KanbanBoardProps) {
       </div>);
     }
     return (<DndContext sensors={sensors} collisionDetection={collisionDetection} onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
-      <SortableContext items={sortedColumns.map((c: Column) => `column-${c._id}`)} strategy={verticalListSortingStrategy}>
+      <SortableContext items={sortedColumns.map((c: Column) => `column-${c._id}`)} strategy={horizontalListSortingStrategy}>
         
         <div className="overflow-x-auto pb-4 -mx-4 px-4">
           <div className="flex gap-4 min-w-max">
@@ -172,15 +184,11 @@ function KanbanBoard({ filteredJobs }: KanbanBoardProps) {
       <DragOverlay style={{
             cursor: 'grabbing',
         }} dropAnimation={{
-            duration: 150,
-            easing: 'cubic-bezier(0.18, 0.67, 0.6, 1)',
+            duration: 120,
+            easing: 'ease-out',
         }}>
-        {activeJob ? (<div className="opacity-95 shadow-2xl" style={{
-                transform: 'scale(1.05)',
-                willChange: 'transform',
-                pointerEvents: 'none',
-            }}>
-            <JobCard job={activeJob} isDragging/>
+        {activeJob ? (<div className="cursor-grabbing rounded-xl border border-slate-300 bg-white p-3 shadow-2xl dark:border-slate-600 dark:bg-slate-900 sm:p-4" style={{ transform: 'rotate(1.5deg)', pointerEvents: 'none' }}>
+            <JobSummary job={activeJob}/>
           </div>) : activeColumn ? (<div className="opacity-95 bg-muted/50 rounded-lg p-4 shadow-2xl" style={{
                 transform: 'scale(1.05)',
                 willChange: 'transform',

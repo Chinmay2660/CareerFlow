@@ -7,15 +7,17 @@ import {
     exchangeSession,
     createSsoSession,
     loginAsGuest,
+    resetGuestData,
 } from '../controllers/codeAuthController';
 import { authenticate } from '../middleware/auth';
-import { authLimiter } from '../middleware/rateLimiter';
+import { authLimiter, guestLimiter } from '../middleware/rateLimiter';
 
 const router = express.Router();
 
 // ponytail: OAuth redirects are not brute-force targets — only limit credential posts
 router.post('/login', authLimiter, loginWithCode);
-router.post('/guest', authLimiter, loginAsGuest);
+router.post('/guest', guestLimiter, loginAsGuest);
+router.post('/guest/reset', authenticate, resetGuestData);
 router.post('/register', authLimiter, registerWithCode);
 
 router.post('/exchange', exchangeSession);

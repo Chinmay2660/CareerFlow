@@ -2,6 +2,7 @@ import axios from 'axios';
 import { useAuthStore } from '../store/useAuthStore';
 import { getApiBaseUrl } from './apiBase';
 import { clearPersistedSession, getPersistedSession } from './sessionStorage';
+import { clearQueryCache } from './queryPersist';
 
 const API_URL = getApiBaseUrl();
 
@@ -25,6 +26,7 @@ api.interceptors.response.use(
         const isAuthMe = url.includes('/auth/me');
         if (error.response?.status === 401 && !isAuthMe) {
             clearPersistedSession();
+            void clearQueryCache();
             useAuthStore.getState().logout();
             if (!window.location.pathname.startsWith('/login') && !window.location.pathname.startsWith('/auth/callback')) {
                 window.location.href = '/login';

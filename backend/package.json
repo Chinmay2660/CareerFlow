@@ -7,7 +7,10 @@
     "dev": "nodemon --exec tsx src/index.ts",
     "build": "tsc",
     "build:vercel": "tsc && mkdir -p api && cp dist/index.js api/index.js",
-    "start": "node dist/index.js"
+    "start": "node dist/index.js",
+    "encrypt:migrate": "tsx scripts/encryptExisting.ts",
+    "encrypt:verify": "tsx scripts/verifyEncryption.ts",
+    "migrate:outcomes": "tsx scripts/migrateOutcomes.ts"
   },
   "keywords": [],
   "author": "",

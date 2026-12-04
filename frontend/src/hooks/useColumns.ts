@@ -25,6 +25,7 @@ export const useColumns = () => {
             title: string;
             order?: number;
             color?: string;
+            isOfferStage?: boolean;
             silent?: boolean;
         }) => {
             if (!data?.title?.trim()) {
@@ -41,7 +42,7 @@ export const useColumns = () => {
         onSuccess: ({ column: newColumn, silent }) => {
             queryClient.setQueryData<Column[]>(COLUMNS_QUERY_KEY, (old = []) => [...old, newColumn]);
             if (!silent) {
-                toast.success('Stage added successfully!', {
+                toast.success('Stage added', {
                     description: newColumn.title,
                 });
             }
@@ -60,6 +61,7 @@ export const useColumns = () => {
             title?: string;
             order?: number;
             color?: string;
+            isOfferStage?: boolean;
         }) => {
             if (!id) {
                 throw new Error('Stage ID is required');
@@ -75,7 +77,7 @@ export const useColumns = () => {
             queryClient.setQueryData<Column[]>(COLUMNS_QUERY_KEY, (old = []) =>
                 old.map((col) => (col._id === updatedColumn._id ? updatedColumn : col)),
             );
-            toast.success('Stage updated successfully!', {
+            toast.success('Stage updated', {
                 description: updatedColumn.title,
             });
         },
@@ -97,7 +99,7 @@ export const useColumns = () => {
                 old.filter((col) => col._id !== deletedId),
             );
             queryClient.invalidateQueries({ queryKey: ['jobs'] });
-            toast.success('Stage deleted successfully!');
+            toast.success('Stage deleted');
         },
         onError: () => {
             toast.error('Failed to delete stage', {

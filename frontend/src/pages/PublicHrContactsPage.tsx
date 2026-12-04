@@ -1,7 +1,8 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Briefcase, Building2, ChevronRight, Link2Off } from 'lucide-react';
+import { Briefcase, Building2, ChevronRight, Link2Off, Search } from 'lucide-react';
+import { Input } from '../components/ui/input';
 import SEO from '../components/SEO';
 import ThemeToggle from '../components/ThemeToggle';
 import { Button } from '../components/ui/button';
@@ -11,7 +12,6 @@ import { useAuth } from '../hooks/useAuth';
 import { fetchPublicHrContacts } from '../hooks/useHrContactShare';
 import { getHrContactsDataColumns } from '../lib/hrContactsDataColumns';
 import { HR_TH_BASE } from '../lib/hrContactsClasses';
-import { HR_TABLE_COL_WIDTH_PERCENT } from '../lib/hrContactsTable';
 import { HrContactRecord, PublicHrContactRecord } from '../types';
 
 function toDisplayRow(contact: PublicHrContactRecord, index: number): HrContactRecord {
@@ -19,12 +19,10 @@ function toDisplayRow(contact: PublicHrContactRecord, index: number): HrContactR
         _id: String(index),
         userId: '',
         companyName: contact.companyName,
-        intermediaryCompanyName: contact.intermediaryCompanyName,
         hrName: contact.hrName,
         phone: contact.phone,
         email: contact.email,
         noticePeriodLwdNote: contact.noticePeriodLwdNote,
-        companyType: contact.companyType,
         createdAt: '',
         updatedAt: '',
     };
@@ -42,8 +40,14 @@ export default function PublicHrContactsPage() {
         staleTime: 5 * 60 * 1000,
     });
 
+    const [search, setSearch] = useState('');
     const dataColumns = useMemo(() => getHrContactsDataColumns(), []);
-    const rows = useMemo(() => (query.data?.hrContacts ?? []).map(toDisplayRow), [query.data?.hrContacts]);
+    const allRows = useMemo(() => (query.data?.hrContacts ?? []).map(toDisplayRow), [query.data?.hrContacts]);
+    const rows = useMemo(() => {
+        const q = search.trim().toLowerCase();
+        if (!q) return allRows;
+        return allRows.filter((r) => [r.companyName, r.hrName, r.phone, r.email].some((v) => v?.toLowerCase().includes(q)));
+    }, [allRows, search]);
 
     if (!safeToken) {
         return (
@@ -85,7 +89,7 @@ export default function PublicHrContactsPage() {
             <header className="mb-6">
                 <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">Shared HR contacts</h1>
                 <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-                    Public read-only list · {total} contact{total === 1 ? '' : 's'}
+                    Read-only list shared with you · {total} contact{total === 1 ? '' : 's'}
                 </p>
             </header>
 
@@ -100,11 +104,16 @@ export default function PublicHrContactsPage() {
                     </CardContent>
                 </Card>
             ) : (
-                <div className="space-y-3">
+                <div className="space-y-4">
+                    <div className="relative">
+                        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                        <Input type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by company, name, phone or email…" className="h-11 pl-9" />
+                    </div>
+                    {rows.length === 0 && (<p className="py-8 text-center text-sm text-slate-500 dark:text-slate-400">No contacts match "{search}".</p>)}
                     <div className="md:hidden flex flex-col gap-3">
                         {rows.map((row) => (
                             <Card key={row._id} className="border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm">
-                                <CardContent className="p-4 space-y-3">
+                                <CardContent className="p-4 sm:p-4 space-y-3">
                                     <div className="min-w-0">{dataColumns[0].render(row)}</div>
                                     {dataColumns.slice(1).map((col) => (
                                         <div key={col.title} className="space-y-1">
@@ -116,10 +125,10 @@ export default function PublicHrContactsPage() {
                             </Card>
                         ))}
                     </div>
-                    <div className="hidden md:block overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm">
+                    {rows.length > 0 && (<div className="hidden md:block overflow-x-auto rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-sm">
                         <table className="w-full min-w-[640px] table-fixed border-collapse text-left text-sm">
                             <colgroup>
-                                {HR_TABLE_COL_WIDTH_PERCENT.map((pct, i) => (
+                                {[28, 18, 22, 32].map((pct, i) => (
                                     <col key={i} style={{ width: `${pct}%` }} />
                                 ))}
                             </colgroup>
@@ -144,7 +153,7 @@ export default function PublicHrContactsPage() {
                                 ))}
                             </tbody>
                         </table>
-                    </div>
+                    </div>)}
                 </div>
             )}
         </PublicShell>
@@ -169,7 +178,7 @@ function PublicShell({ children }: { children: React.ReactNode }) {
                         <ThemeToggle />
                         {isSignedIn ? (
                             <Link to="/dashboard/hr-contacts">
-                                <Button size="sm" className="h-8 gap-1 bg-gradient-to-r from-teal-500 to-emerald-500 text-white hover:from-teal-600 hover:to-emerald-600">
+                                <Button size="sm" className="h-8 gap-1 bg-teal-600 text-white hover:bg-teal-700">
                                     My contacts
                                     <ChevronRight className="h-3.5 w-3.5" />
                                 </Button>
@@ -200,7 +209,7 @@ function SignInPrompt() {
                 <p className="text-xs text-slate-600 dark:text-slate-400">Save HR contacts, track interviews, and share links — free.</p>
             </div>
             <Link to="/login" className="shrink-0">
-                <Button size="sm" className="h-8 w-full gap-1 bg-gradient-to-r from-teal-500 to-emerald-500 text-white hover:from-teal-600 hover:to-emerald-600 sm:w-auto">
+                <Button size="sm" className="h-8 w-full gap-1 bg-teal-600 text-white hover:bg-teal-700 sm:w-auto">
                     Get started free
                     <ChevronRight className="h-3.5 w-3.5" />
                 </Button>

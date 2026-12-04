@@ -59,7 +59,7 @@ export const useJobs = () => {
         },
         onSuccess: (newJob) => {
             queryClient.setQueryData<Job[]>(JOBS_QUERY_KEY, (old = []) => [...old, newJob]);
-            toast.success('Job added successfully!', {
+            toast.success('Job added', {
                 description: `${newJob.companyName} - ${newJob.role}`,
             });
         },
@@ -70,8 +70,10 @@ export const useJobs = () => {
         },
     });
     const updateMutation = useMutation({
-        mutationFn: async ({ id, ...data }: {
+        mutationFn: async ({ id, silent: _silent, ...data }: {
             id: string;
+            /** skip the generic "Job updated" toast (the caller shows its own, e.g. with Undo) */
+            silent?: boolean;
         } & Partial<Job>) => {
             if (!id) {
                 throw new Error('Job ID is required');
@@ -83,13 +85,13 @@ export const useJobs = () => {
             }
             return normalizeJob(job);
         },
-        onSuccess: (updatedJob) => {
+        onSuccess: (updatedJob, variables) => {
             queryClient.setQueryData<Job[]>(JOBS_QUERY_KEY, (old = []) =>
                 old.map((job) => (job._id === updatedJob._id ? updatedJob : job)),
             );
-            toast.success('Job updated successfully!', {
-                description: `${updatedJob.companyName} - ${updatedJob.role}`,
-            });
+            if (!variables.silent) {
+                toast.success('Job updated', { id: 'job-updated', description: `${updatedJob.companyName} - ${updatedJob.role}` });
+            }
         },
         onError: () => {
             toast.error('Failed to update job', {
@@ -98,16 +100,18 @@ export const useJobs = () => {
         },
     });
     const deleteMutation = useMutation({
-        mutationFn: async (id: string) => {
+        mutationFn: async (arg: string | { id: string; silent?: boolean }) => {
+            const id = typeof arg === 'string' ? arg : arg.id;
             if (!id) {
                 throw new Error('Job ID is required');
             }
             await api.delete(`/jobs/${id}`);
         },
-        onSuccess: (_, deletedId) => {
+        onSuccess: (_, arg) => {
+            const deletedId = typeof arg === 'string' ? arg : arg.id;
             queryClient.setQueryData<Job[]>(JOBS_QUERY_KEY, (old = []) => old.filter((job) => job._id !== deletedId));
             removeInterviewsForJob(queryClient, deletedId);
-            toast.success('Job deleted successfully!');
+            if (typeof arg === 'string' || !arg.silent) toast.success('Job deleted', { id: 'job-deleted' });
         },
         onError: () => {
             toast.error('Failed to delete job', {
@@ -133,9 +137,11 @@ export const useJobs = () => {
         onMutate: async ({ id, columnId }) => {
             await queryClient.cancelQueries({ queryKey: JOBS_QUERY_KEY });
             const previousJobs = queryClient.getQueryData<Job[]>(JOBS_QUERY_KEY);
-            queryClient.setQueryData<Job[]>(JOBS_QUERY_KEY, (old = []) =>
-                old.map((job) => job._id === id ? { ...job, columnId } : job),
-            );
+            // Same rule as the server: a moved card lands at the bottom of the target stage
+            queryClient.setQueryData<Job[]>(JOBS_QUERY_KEY, (old = []) => {
+                const last = Math.max(-1, ...old.filter((j) => j.columnId === columnId && j._id !== id).map((j) => j.order ?? 0));
+                return old.map((job) => job._id === id ? { ...job, columnId, order: last + 1 } : job);
+            });
             return { previousJobs };
         },
         onError: (_err, _variables, context) => {
@@ -152,6 +158,24 @@ export const useJobs = () => {
             );
         },
     });
+    const replaceJob = (updatedJob: Job) => queryClient.setQueryData<Job[]>(JOBS_QUERY_KEY, (old = []) =>
+        old.map((job) => (job._id === updatedJob._id ? updatedJob : job)));
+    const addActivityMutation = useMutation({
+        mutationFn: async ({ id, ...body }: { id: string; type: string; note: string; nextActionDate?: string }) => {
+            const response = await api.post(`/jobs/${id}/activity`, body);
+            return normalizeJob(response.data.job);
+        },
+        onSuccess: replaceJob,
+        onError: () => { toast.error('Could not log activity', { description: 'Please try again.' }); },
+    });
+    const deleteActivityMutation = useMutation({
+        mutationFn: async ({ id, activityId }: { id: string; activityId: string }) => {
+            const response = await api.delete(`/jobs/${id}/activity/${activityId}`);
+            return normalizeJob(response.data.job);
+        },
+        onSuccess: replaceJob,
+        onError: () => { toast.error('Could not remove entry', { description: 'Please try again.' }); },
+    });
     const reorderMutation = useMutation({
         mutationFn: async (jobIds: string[]) => {
             if (!Array.isArray(jobIds) || jobIds.length === 0) {
@@ -162,13 +186,11 @@ export const useJobs = () => {
         onMutate: async (jobIds) => {
             await queryClient.cancelQueries({ queryKey: JOBS_QUERY_KEY });
             const previousJobs = queryClient.getQueryData<Job[]>(JOBS_QUERY_KEY);
-            queryClient.setQueryData<Job[]>(JOBS_QUERY_KEY, (old = []) => {
-                const jobMap = new Map(old.map(job => [job._id, job]));
-                return jobIds.map((id, index) => {
-                    const job = jobMap.get(id);
-                    return job ? { ...job, order: index } : job;
-                }).filter(Boolean) as Job[];
-            });
+            // Only the reordered jobs change; every other job must stay in the cache
+            const position = new Map(jobIds.map((id, index) => [id, index]));
+            queryClient.setQueryData<Job[]>(JOBS_QUERY_KEY, (old = []) =>
+                old.map((job) => (position.has(job._id) ? { ...job, order: position.get(job._id) } : job)),
+            );
             return { previousJobs };
         },
         onError: (_err, _variables, context) => {
@@ -188,5 +210,8 @@ export const useJobs = () => {
         deleteJob: deleteMutation.mutate,
         moveJob: moveMutation.mutate,
         reorderJobs: reorderMutation.mutate,
+        addActivity: addActivityMutation.mutate,
+        isAddingActivity: addActivityMutation.isPending,
+        deleteActivity: deleteActivityMutation.mutate,
     };
 };

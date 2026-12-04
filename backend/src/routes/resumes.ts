@@ -1,5 +1,5 @@
 import express from 'express';
-import { uploadResume, getResumes, deleteResume, downloadResumeFile, upload, } from '../controllers/resumeController';
+import { uploadResume, getResumes, deleteResume, downloadResumeFile, renameResume, upload, } from '../controllers/resumeController';
 import { authenticate } from '../middleware/auth';
 import { uploadLimiter } from '../middleware/rateLimiter';
 const router = express.Router();
@@ -7,5 +7,6 @@ router.use(authenticate);
 router.post('/upload', uploadLimiter, upload.single('file'), uploadResume);
 router.get('/', getResumes);
 router.get('/:id/file', downloadResumeFile);
+router.put('/:id', renameResume);
 router.delete('/:id', deleteResume);
 export default router;

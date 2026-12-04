@@ -1,0 +1,58 @@
+import dotenv from 'dotenv';
+import mongoose from 'mongoose';
+dotenv.config();
+import Job from '../src/models/Job';
+import HrContact from '../src/models/HrContact';
+import InterviewRound from '../src/models/InterviewRound';
+import ResumeVersion from '../src/models/ResumeVersion';
+import { blindIndex } from '../src/lib/fieldEncryption';
+
+const base = process.env.MONGODB_URI!;
+const uri = base.replace(/\/([^/?]+)(\?|$)/, '/careerflow_enc_test$2');
+const ok = (c: boolean, m: string) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
+
+(async () => {
+    await mongoose.connect(uri);
+    await mongoose.connection.dropDatabase();
+    const uid = new mongoose.Types.ObjectId(), col = new mongoose.Types.ObjectId();
+    const job = await Job.create({ userId: uid, columnId: col, companyName: 'Google', role: 'SDE', location: 'Pune', tags: ['Remote', 'Big Tech'], ctcMin: 2500000, ctcMax: 3000000, notesMarkdown: 'secret note', hrContacts: [{ name: 'Sarah', phone: '+91 98765', email: 's@g.com' }] });
+    ok(job.companyName === 'Google' && job.ctcMin === 2500000, 'create returns plaintext');
+    const raw: any = await Job.collection.findOne({ _id: job._id });
+    ok(String(raw.companyName).startsWith('enc:v1:') && String(raw.ctcMin).startsWith('enc:v1:'), 'company + ctc stored encrypted');
+    ok(!JSON.stringify(raw).includes('Google') && !JSON.stringify(raw).includes('2500000') && !JSON.stringify(raw).includes('Sarah') && !JSON.stringify(raw).includes('secret note'), 'no plaintext anywhere in raw document');
+    ok(raw.tags.every((t: string) => t.startsWith('enc:v1:')) && raw.hrContacts[0].phone.startsWith('enc:v1:'), 'tags + embedded HR fields encrypted');
+    const lean: any[] = await Job.find({ userId: uid }).lean();
+    ok(lean[0].companyName === 'Google' && lean[0].ctcMax === 3000000 && lean[0].tags[1] === 'Big Tech' && lean[0].hrContacts[0].email === 's@g.com', 'lean find decrypts');
+    const doc: any = await Job.findOne({ _id: job._id });
+    ok(doc.companyName === 'Google' && doc.notesMarkdown === 'secret note' && doc.hrContacts[0].name === 'Sarah', 'document findOne decrypts');
+    const upd: any = await Job.findOneAndUpdate({ _id: job._id }, { companyName: 'Meta', ctcMin: 111, 'hrContacts': [{ name: 'Bob' }] }, { new: true });
+    ok(upd.companyName === 'Meta' && upd.ctcMin === 111 && upd.hrContacts[0].name === 'Bob', 'findOneAndUpdate returns plaintext');
+    const raw2: any = await Job.collection.findOne({ _id: job._id });
+    ok(String(raw2.companyName).startsWith('enc:v1:') && String(raw2.ctcMin).startsWith('enc:v1:') && raw2.hrContacts[0].name.startsWith('enc:v1:'), 'update written encrypted');
+    doc.role = 'Staff'; await doc.save();
+    const raw3: any = await Job.collection.findOne({ _id: job._id });
+    ok(String(raw3.role).startsWith('enc:v1:'), 'save() after read re-encrypts');
+    // HR + blind index + interviews + resume
+    const hr = await HrContact.create({ userId: uid, companyName: 'Adecco', hrName: 'Vikram', phone: '+91 1', phoneNormalized: blindIndex('911') });
+    ok(hr.hrName === 'Vikram', 'hr create plaintext');
+    const rawHr: any = await HrContact.collection.findOne({ _id: hr._id });
+    ok(String(rawHr.hrName).startsWith('enc:v1:') && rawHr.phoneNormalized === blindIndex('911'), 'hr encrypted + blind index');
+    await HrContact.create({ userId: uid, companyName: 'Other', phone: '+91 2' }).then(() => ok(true, 'second contact without index ok'));
+    const dup = await HrContact.findOne({ userId: uid, phoneNormalized: blindIndex('911') }).lean();
+    ok(!!dup && (dup as any).hrName === 'Vikram', 'lookup by blind index');
+    const iv = await InterviewRound.create({ jobId: job._id, hrContactId: hr._id, stage: 'Onsite', date: new Date(), notesMarkdown: 'prep' });
+    const pop: any[] = await InterviewRound.find({ jobId: job._id }).populate('hrContactId', 'companyName hrName').lean();
+    ok(pop[0].stage === 'Onsite' && pop[0].hrContactId.hrName === 'Vikram' && pop[0].hrContactId.companyName === 'Adecco', 'populate (lean) decrypts both sides');
+    const popDoc: any = await InterviewRound.findById(iv._id).populate('hrContactId', 'hrName');
+    ok(popDoc.hrContactId.hrName === 'Vikram', 'populate (document) decrypts');
+    const file = Buffer.from('%PDF-1.4 my resume text');
+    const r = await ResumeVersion.create({ userId: uid, name: 'My Resume', fileUrl: '/x.pdf', fileData: file });
+    const rawR: any = await ResumeVersion.collection.findOne({ _id: r._id });
+    ok(!Buffer.from(rawR.fileData.buffer).toString().includes('resume text') && String(rawR.name).startsWith('enc:v1:'), 'resume bytes + name encrypted');
+    const back: any = await ResumeVersion.findOne({ _id: r._id }).select('+fileData');
+    ok(Buffer.from(back.fileData).toString() === file.toString() && back.name === 'My Resume', 'resume decrypts to original bytes');
+    const list: any[] = await ResumeVersion.find({ userId: uid }).select('-fileData').lean();
+    ok(list[0].name === 'My Resume', 'resume list decrypts name');
+    await mongoose.connection.dropDatabase();
+    await mongoose.disconnect();
+})().catch((e) => { console.error(e); process.exit(1); });

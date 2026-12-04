@@ -1089,3 +1089,19 @@ input[type="date"]::-webkit-calendar-picker-indicator {
   outline: none !important;
   stroke-width: 0 !important;
 }
+
+/* Touch-friendly calendar toolbar + readable weekday headers on small screens */
+@media (max-width: 639px) {
+  .rbc-toolbar button {
+    min-height: 40px;
+    min-width: 40px;
+    padding: 0 12px;
+  }
+  .rbc-toolbar .rbc-btn-group { display: inline-flex; gap: 4px; }
+  .rbc-header {
+    padding: 6px 0;
+    font-size: 11px;
+    overflow: visible;
+    text-overflow: clip;
+  }
+}

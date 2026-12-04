@@ -6,11 +6,7 @@ import { Toaster as SonnerToaster } from 'sonner';
 const TOASTER_Z_INDEX = 10001;
 
 export function Toaster() {
-    const [mounted, setMounted] = useState(false);
-
-    useEffect(() => {
-        setMounted(true);
-    }, []);
+    const mounted = typeof document !== 'undefined';
 
     if (!mounted) {
         return null;
@@ -21,6 +17,8 @@ export function Toaster() {
             position="top-right"
             richColors
             closeButton
+            visibleToasts={3}
+            duration={4000}
             style={{ zIndex: TOASTER_Z_INDEX }}
             toastOptions={{
                 classNames: {

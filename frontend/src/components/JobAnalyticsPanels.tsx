@@ -1,15 +1,20 @@
 import { memo, useMemo } from 'react';
+import { Filter, XCircle, FileText, Gift } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell } from 'recharts';
 import { useColumns } from '../hooks/useColumns';
 import { useJobs } from '../hooks/useJobs';
 import { useResumes } from '../hooks/useResumes';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './ui/card';
+import { DashCard } from './DashCard';
+import { inHandForCtc } from '../lib/takeHome';
+import { deadlineLabel } from '../lib/deadline';
+import { cn } from '@/lib/utils';
+import { getOfferColumnIds } from '../lib/jobFilters';
+import { formatPay } from '../lib/money';
 import {
     buildFunnelData,
     buildRejectionInsights,
     buildResumePerformance,
     buildOfferComparison,
-    formatLakhs,
 } from '../lib/analytics';
 
 const FALLBACK_COLORS = ['#14b8a6', '#3b82f6', '#8b5cf6', '#ec4899', '#f97316', '#eab308', '#22c55e', '#ef4444'];
@@ -30,7 +35,7 @@ function JobAnalyticsPanels() {
     const { resumes = [] } = useResumes();
 
     const offerColumnIds = useMemo(
-        () => columns.filter((c) => c.title.toLowerCase() === 'offer').map((c) => c._id),
+        () => getOfferColumnIds(columns),
         [columns],
     );
 
@@ -45,13 +50,8 @@ function JobAnalyticsPanels() {
     );
 
     return (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 mb-6">
-            <Card>
-                <CardHeader className="pb-2">
-                    <CardTitle className="text-base sm:text-lg">Pipeline Funnel</CardTitle>
-                    <CardDescription className="text-xs sm:text-sm">Conversion rates and avg days per stage</CardDescription>
-                </CardHeader>
-                <CardContent className="space-y-2">
+        <>
+            <DashCard span="lg:col-span-6 xl:col-span-4" title="Pipeline Funnel" description="Conversion rates and avg days per stage" tone="sky" icon={<Filter className="h-5 w-5"/>}>
                     {funnelData.map((stage, idx) => (
                         <div key={stage.name} className="flex items-center gap-3 text-sm">
                             <span className="w-24 truncate font-medium" style={{ color: stage.color || FALLBACK_COLORS[idx % FALLBACK_COLORS.length] }}>
@@ -71,22 +71,16 @@ function JobAnalyticsPanels() {
                             {stage.avgDays !== null && <span className="w-12 text-right text-xs text-muted-foreground">{stage.avgDays}d avg</span>}
                         </div>
                     ))}
-                </CardContent>
-            </Card>
+                </DashCard>
 
-            <Card>
-                <CardHeader className="pb-2">
-                    <CardTitle className="text-base sm:text-lg">Rejection Insights</CardTitle>
-                    <CardDescription className="text-xs sm:text-sm">Breakdown by rejection reason</CardDescription>
-                </CardHeader>
-                <CardContent>
+            <DashCard span="lg:col-span-6 xl:col-span-4" title="Rejection Insights" description="Breakdown by rejection reason" tone="rose" icon={<XCircle className="h-5 w-5"/>}>
                     {rejectionChartData.length > 0 ? (
                         <div className="h-[220px] sm:h-[280px]">
                             <ResponsiveContainer width="100%" height="100%">
                                 <BarChart data={rejectionChartData} layout="vertical" margin={{ left: 10, right: 10 }}>
                                     <CartesianGrid strokeDasharray="3 3" opacity={0.3} />
-                                    <XAxis type="number" allowDecimals={false} tick={{ fontSize: 10 }} />
-                                    <YAxis type="category" dataKey="name" width={100} tick={{ fontSize: 10 }} />
+                                    <XAxis type="number" allowDecimals={false} tick={{ fontSize: 12 }} />
+                                    <YAxis type="category" dataKey="name" width={100} tick={{ fontSize: 12 }} />
                                     <Tooltip content={<CustomTooltip />} />
                                     <Bar dataKey="count" radius={[0, 4, 4, 0]}>
                                         {rejectionChartData.map((_, i) => (
@@ -99,15 +93,9 @@ function JobAnalyticsPanels() {
                     ) : (
                         <p className="text-sm text-muted-foreground py-8 text-center">No rejections recorded yet</p>
                     )}
-                </CardContent>
-            </Card>
+                </DashCard>
 
-            <Card>
-                <CardHeader className="pb-2">
-                    <CardTitle className="text-base sm:text-lg">Resume Performance</CardTitle>
-                    <CardDescription className="text-xs sm:text-sm">Callbacks and offers by resume version</CardDescription>
-                </CardHeader>
-                <CardContent>
+            <DashCard span="lg:col-span-6 xl:col-span-4" title="Resume Performance" description="Callbacks and offers by resume version" tone="amber" icon={<FileText className="h-5 w-5"/>}>
                     {resumePerf.length > 0 ? (
                         <div className="overflow-x-auto">
                             <table className="w-full text-sm">
@@ -134,15 +122,9 @@ function JobAnalyticsPanels() {
                     ) : (
                         <p className="text-sm text-muted-foreground py-8 text-center">Link resumes to jobs to see performance</p>
                     )}
-                </CardContent>
-            </Card>
+                </DashCard>
 
-            <Card>
-                <CardHeader className="pb-2">
-                    <CardTitle className="text-base sm:text-lg">Offer Comparison</CardTitle>
-                    <CardDescription className="text-xs sm:text-sm">Side-by-side offered compensation</CardDescription>
-                </CardHeader>
-                <CardContent>
+            <DashCard span="lg:col-span-12" title="Offer Comparison" description="Side-by-side offered compensation" tone="emerald" icon={<Gift className="h-5 w-5"/>}>
                     {offers.length > 0 ? (
                         <div className="overflow-x-auto">
                             <table className="w-full text-sm">
@@ -152,8 +134,9 @@ function JobAnalyticsPanels() {
                                         <th className="pb-2 pr-3 font-medium">Role</th>
                                         <th className="pb-2 pr-3 font-medium text-right">CTC</th>
                                         <th className="pb-2 pr-3 font-medium text-right">Fixed</th>
-                                        <th className="pb-2 pr-3 font-medium text-right">Variable</th>
-                                        <th className="pb-2 font-medium text-right">RSU</th>
+                                        <th className="pb-2 pr-3 font-medium text-right">vs expected</th>
+                                        <th className="pb-2 pr-3 font-medium text-right">In-hand / mo*</th>
+                                        <th className="pb-2 font-medium text-right">Expires</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -161,21 +144,24 @@ function JobAnalyticsPanels() {
                                         <tr key={row.jobId} className="border-b border-border/50">
                                             <td className="py-2 pr-3 font-medium">{row.companyName}</td>
                                             <td className="py-2 pr-3 text-muted-foreground">{row.role}</td>
-                                            <td className="py-2 pr-3 text-right tabular-nums">{formatLakhs(row.offeredCtc)}</td>
-                                            <td className="py-2 pr-3 text-right tabular-nums">{formatLakhs(row.offeredFixed)}</td>
-                                            <td className="py-2 pr-3 text-right tabular-nums">{formatLakhs(row.offeredVariables)}</td>
-                                            <td className="py-2 text-right tabular-nums">{formatLakhs(row.offeredRSU)}</td>
+                                            <td className="py-2 pr-3 text-right tabular-nums">{formatPay(row.offeredCtc, row.currency, row.payPeriod)}</td>
+                                            <td className="py-2 pr-3 text-right tabular-nums">{formatPay(row.offeredFixed, row.currency, row.payPeriod)}</td>
+                                            <td className={cn('py-2 pr-3 text-right tabular-nums', row.expectedCtc && row.offeredCtc ? (row.offeredCtc >= row.expectedCtc ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400') : 'text-muted-foreground')}>
+                                                {row.expectedCtc && row.offeredCtc ? `${row.offeredCtc >= row.expectedCtc ? '+' : ''}${Math.round(((row.offeredCtc - row.expectedCtc) / row.expectedCtc) * 100)}%` : '—'}
+                                            </td>
+                                            <td className="py-2 pr-3 text-right tabular-nums">{row.offeredCtc && (row.currency ?? 'INR') === 'INR' && (row.payPeriod ?? 'yearly') === 'yearly' ? `₹${inHandForCtc(row.offeredCtc, row.offeredFixed, row.offeredVariables).toLocaleString('en-IN')}` : '—'}</td>
+                                            <td className="py-2 text-right text-xs text-muted-foreground">{row.offerDeadline ? deadlineLabel(row.offerDeadline) : '—'}</td>
                                         </tr>
                                     ))}
                                 </tbody>
                             </table>
+                            <p className="mt-2 text-xs text-muted-foreground">*Rough estimate for ₹ yearly offers: new tax regime, PF and professional tax. Not a payslip.</p>
                         </div>
                     ) : (
                         <p className="text-sm text-muted-foreground py-8 text-center">No offers to compare yet</p>
                     )}
-                </CardContent>
-            </Card>
-        </div>
+                </DashCard>
+        </>
     );
 }
 

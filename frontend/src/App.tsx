@@ -2,7 +2,8 @@ import { lazy, Suspense, memo } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from './hooks/useAuth';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
-import DashboardSkeleton from './components/DashboardSkeleton';
+import { AppShellSkeleton, BoardSkeleton, DashboardSkeleton, HrContactsSkeleton, InterviewsSkeleton, MinimalSkeleton, ResumeSkeleton, Splash } from './components/PageSkeletons';
+import Tooltips from './components/Tooltips';
 import { Skeleton } from './components/ui/skeleton';
 import OfflinePage from './pages/OfflinePage';
 const LandingPage = lazy(() => import('./pages/LandingPage'));
@@ -13,105 +14,11 @@ const InterviewsPage = lazy(() => import('./pages/InterviewsPage'));
 const HrContactsPage = lazy(() => import('./pages/HrContactsPage'));
 const PublicHrContactsPage = lazy(() => import('./pages/PublicHrContactsPage'));
 const ResumeManagerPage = lazy(() => import('./pages/ResumeManagerPage'));
+const TodayPage = lazy(() => import('./pages/TodayPage'));
+const JobEditorPage = lazy(() => import('./pages/JobEditorPage'));
 const RegisterPage = lazy(() => import('./pages/RegisterPage'));
 const AuthCallback = lazy(() => import('./pages/AuthCallback'));
 const Layout = lazy(() => import('./components/Layout'));
-const MinimalSkeleton = memo(() => (<div className="min-h-screen bg-slate-50 dark:bg-slate-950 p-4">
-    
-    <div className="flex justify-between items-center mb-6">
-      <div className="skeleton" style={{ width: '10rem', height: '1.5rem', borderRadius: '0.375rem' }}/>
-      <div className="skeleton" style={{ width: '6rem', height: '2.25rem', borderRadius: '0.5rem' }}/>
-    </div>
-    
-    <div className="bg-white dark:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 p-4">
-      <div className="grid grid-cols-7 gap-2 mb-4">
-        {[...Array(7)].map((_, i) => (<div key={i} className="skeleton" style={{ height: '1rem', borderRadius: '0.25rem' }}/>))}
-      </div>
-      <div className="grid grid-cols-7 gap-2">
-        {[...Array(35)].map((_, i) => (<div key={i} className="skeleton" style={{ height: '4rem', borderRadius: '0.375rem' }}/>))}
-      </div>
-    </div>
-  </div>));
-const CalendarSkeleton = memo(() => (<div className="min-h-screen bg-slate-50 dark:bg-slate-950 p-4">
-    
-    <div className="flex justify-between items-center mb-6">
-      <div className="skeleton" style={{ width: '8rem', height: '1.75rem', borderRadius: '0.375rem' }}/>
-      <div className="skeleton" style={{ width: '7rem', height: '2.25rem', borderRadius: '0.5rem' }}/>
-    </div>
-    
-    <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
-      
-      <div className="flex justify-between items-center mb-4">
-        <div className="skeleton" style={{ width: '2rem', height: '2rem', borderRadius: '0.375rem' }}/>
-        <div className="skeleton" style={{ width: '10rem', height: '1.5rem', borderRadius: '0.375rem' }}/>
-        <div className="skeleton" style={{ width: '2rem', height: '2rem', borderRadius: '0.375rem' }}/>
-      </div>
-      
-      <div className="grid grid-cols-7 gap-1 mb-2">
-        {[...Array(7)].map((_, i) => (<div key={i} className="skeleton" style={{ height: '1.5rem', borderRadius: '0.25rem' }}/>))}
-      </div>
-      
-      <div className="grid grid-cols-7 gap-1">
-        {[...Array(42)].map((_, i) => (<div key={i} className="skeleton" style={{ height: '5rem', borderRadius: '0.375rem' }}/>))}
-      </div>
-    </div>
-  </div>));
-const ResumeSkeleton = memo(() => (<div className="min-h-screen bg-slate-50 dark:bg-slate-950 p-4">
-    
-    <div className="flex justify-between items-center mb-6">
-      <div className="skeleton" style={{ width: '8rem', height: '1.75rem', borderRadius: '0.375rem' }}/>
-      <div className="skeleton" style={{ width: '8rem', height: '2.25rem', borderRadius: '0.5rem' }}/>
-    </div>
-    
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-      {[...Array(6)].map((_, i) => (<div key={i} className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
-          <div className="skeleton" style={{ width: '70%', height: '1.25rem', borderRadius: '0.25rem', marginBottom: '0.75rem' }}/>
-          <div className="skeleton" style={{ width: '50%', height: '1rem', borderRadius: '0.25rem', marginBottom: '0.5rem' }}/>
-          <div className="skeleton" style={{ width: '40%', height: '0.875rem', borderRadius: '0.25rem', marginBottom: '1rem' }}/>
-          <div className="flex gap-2">
-            <div className="skeleton" style={{ width: '4rem', height: '2rem', borderRadius: '0.375rem' }}/>
-            <div className="skeleton" style={{ width: '4rem', height: '2rem', borderRadius: '0.375rem' }}/>
-          </div>
-        </div>))}
-    </div>
-  </div>));
-const HrContactsSkeleton = memo(() => (<div className="min-h-screen bg-slate-50 dark:bg-slate-950 p-4">
-    <div className="flex justify-between items-center mb-6">
-      <div className="skeleton" style={{ width: '10rem', height: '1.75rem', borderRadius: '0.375rem' }}/>
-      <div className="skeleton" style={{ width: '9rem', height: '2.25rem', borderRadius: '0.5rem' }}/>
-    </div>
-    <div className="space-y-3">
-      {[...Array(5)].map((_, i) => (<div key={i} className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
-          <div className="skeleton" style={{ width: '60%', height: '1.25rem', borderRadius: '0.25rem', marginBottom: '0.75rem' }}/>
-          <div className="skeleton" style={{ width: '40%', height: '1rem', borderRadius: '0.25rem' }}/>
-        </div>))}
-    </div>
-  </div>));
-const InterviewsSkeleton = memo(() => (<div className="min-h-screen bg-slate-50 dark:bg-slate-950 p-4">
-    
-    <div className="flex justify-between items-center mb-6">
-      <div className="skeleton" style={{ width: '8rem', height: '1.75rem', borderRadius: '0.375rem' }}/>
-      <div className="skeleton" style={{ width: '8rem', height: '2.25rem', borderRadius: '0.5rem' }}/>
-    </div>
-    
-    <div className="flex items-center gap-3 mb-6">
-      <div className="skeleton" style={{ width: '1.25rem', height: '1.25rem', borderRadius: '0.25rem' }}/>
-      <div className="skeleton" style={{ width: '11rem', height: '2.75rem', borderRadius: '0.5rem' }}/>
-    </div>
-    
-    <div className="space-y-3">
-      {[...Array(5)].map((_, i) => (<div key={i} className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4">
-          <div className="flex items-start justify-between gap-4">
-            <div className="flex-1 space-y-3">
-              <div className="skeleton" style={{ width: '40%', height: '1.25rem', borderRadius: '0.25rem' }}/>
-              <div className="skeleton" style={{ width: '30%', height: '1rem', borderRadius: '0.25rem' }}/>
-              <div className="skeleton" style={{ width: '25%', height: '1rem', borderRadius: '0.25rem' }}/>
-            </div>
-            <div className="skeleton" style={{ width: '2rem', height: '2rem', borderRadius: '0.375rem' }}/>
-          </div>
-        </div>))}
-    </div>
-  </div>));
 function AuthenticatedRedirect({ children }: {
     children: React.ReactNode;
 }) {
@@ -134,26 +41,7 @@ function ProtectedRoute({ children }: {
 }) {
     const { user, isLoading } = useAuth();
     if (isLoading) {
-        return (<div className="min-h-screen bg-background">
-        <div className="container mx-auto px-4 py-8">
-          <Skeleton className="h-9 w-48 mb-6"/>
-          <div className="flex gap-4 overflow-x-auto pb-4">
-            {[1, 2, 3, 4].map((i) => (<div key={i} className="flex-shrink-0 w-80 bg-muted/50 rounded-lg p-4">
-                <div className="flex items-center justify-between mb-4">
-                  <Skeleton className="h-6 w-24"/>
-                  <Skeleton className="h-6 w-8"/>
-                </div>
-                <div className="space-y-2">
-                  {[1, 2, 3].map((j) => (<div key={j} className="p-4 bg-background rounded-lg border border-border">
-                      <Skeleton className="h-5 w-32 mb-2"/>
-                      <Skeleton className="h-4 w-24 mb-2"/>
-                      <Skeleton className="h-4 w-20"/>
-                    </div>))}
-                </div>
-              </div>))}
-          </div>
-        </div>
-      </div>);
+        return <AppShellSkeleton />;
     }
     if (!user) {
         return <Navigate to="/login" replace/>;
@@ -166,83 +54,55 @@ function App() {
         return <OfflinePage />;
     }
     return (<BrowserRouter>
-      <Suspense fallback={<div className="min-h-screen bg-background">
-          <div className="container mx-auto px-4 py-8">
-            <Skeleton className="h-9 w-48 mb-6"/>
-            <div className="flex gap-4 overflow-x-auto pb-4">
-              {[1, 2, 3, 4].map((i) => (<div key={i} className="flex-shrink-0 w-80 bg-muted/50 rounded-lg p-4">
-                  <div className="flex items-center justify-between mb-4">
-                    <Skeleton className="h-6 w-24"/>
-                    <Skeleton className="h-6 w-8"/>
-                  </div>
-                  <div className="space-y-2">
-                    {[1, 2, 3].map((j) => (<div key={j} className="p-4 bg-background rounded-lg border border-border">
-                        <Skeleton className="h-5 w-32 mb-2"/>
-                        <Skeleton className="h-4 w-24 mb-2"/>
-                        <Skeleton className="h-4 w-20"/>
-                      </div>))}
-                  </div>
-                </div>))}
-            </div>
-          </div>
-        </div>}>
+      <Suspense fallback={<Splash />}>
+        <Tooltips />
         <Routes>
-          <Route path="/" element={<AuthenticatedRedirect>
-                <Suspense fallback={<div className="min-h-screen bg-background">
-                    <div className="container mx-auto px-4 py-8">
-                      <Skeleton className="h-12 w-64 mb-8"/>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                        <Skeleton className="h-96 w-full"/>
-                        <Skeleton className="h-96 w-full"/>
-                      </div>
-                    </div>
-                  </div>}>
+          <Route path="/" element={
+                <Suspense fallback={<Splash />}>
                   <LandingPage />
                 </Suspense>
-              </AuthenticatedRedirect>}/>
+              }/>
           <Route path="/login" element={<AuthenticatedRedirect>
-                <Suspense fallback={<div className="min-h-screen bg-background">
-                    <div className="grid grid-cols-1 md:grid-cols-2 h-screen">
-                      <Skeleton className="h-full w-full"/>
-                      <Skeleton className="h-full w-full"/>
-                    </div>
-                  </div>}>
+                <Suspense fallback={<Splash />}>
                   <LoginPage />
                 </Suspense>
               </AuthenticatedRedirect>}/>
           <Route path="/register" element={<AuthenticatedRedirect>
-                <Suspense fallback={<div className="min-h-screen bg-background">
-                    <div className="grid grid-cols-1 md:grid-cols-2 h-screen">
-                      <Skeleton className="h-full w-full"/>
-                      <Skeleton className="h-full w-full"/>
-                    </div>
-                  </div>}>
+                <Suspense fallback={<Splash />}>
                   <RegisterPage />
                 </Suspense>
               </AuthenticatedRedirect>}/>
-          <Route path="/auth/callback" element={<Suspense fallback={<MinimalSkeleton />}>
+          <Route path="/auth/callback" element={<Suspense fallback={<Splash />}>
                 <AuthCallback />
               </Suspense>}/>
-          <Route path="/share/hr-contacts/:token" element={<Suspense fallback={<HrContactsSkeleton />}>
+          <Route path="/share/hr-contacts/:token" element={<Suspense fallback={<div className="mx-auto max-w-6xl p-4"><HrContactsSkeleton /></div>}>
                 <PublicHrContactsPage />
               </Suspense>}/>
           <Route path="/dashboard" element={<ProtectedRoute>
-                <Suspense fallback={<DashboardSkeleton />}>
+                <Suspense fallback={<AppShellSkeleton />}>
                   <Layout />
                 </Suspense>
               </ProtectedRoute>}>
             <Route index element={<Suspense fallback={<DashboardSkeleton />}>
+                  <TodayPage />
+                </Suspense>}/>
+            <Route path="board" element={<Suspense fallback={<BoardSkeleton />}>
                   <DashboardPage />
                 </Suspense>}/>
-            <Route path="calendar" element={<Suspense fallback={<CalendarSkeleton />}>
-                  <CalendarPage />
-                </Suspense>}/>
+            <Route path="calendar" element={<Navigate to="/dashboard/interviews?view=calendar" replace/>}/>
             <Route path="interviews" element={<Suspense fallback={<InterviewsSkeleton />}>
                   <InterviewsPage />
                 </Suspense>}/>
             <Route path="hr-contacts" element={<Suspense fallback={<HrContactsSkeleton />}>
                   <HrContactsPage />
                 </Suspense>}/>
+            <Route path="jobs/new" element={<Suspense fallback={<MinimalSkeleton />}>
+                  <JobEditorPage />
+                </Suspense>}/>
+            <Route path="jobs/:id/edit" element={<Suspense fallback={<MinimalSkeleton />}>
+                  <JobEditorPage />
+                </Suspense>}/>
+            <Route path="insights" element={<Navigate to="/dashboard" replace/>}/>
             <Route path="resumes" element={<Suspense fallback={<ResumeSkeleton />}>
                   <ResumeManagerPage />
                 </Suspense>}/>

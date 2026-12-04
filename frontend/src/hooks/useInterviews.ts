@@ -57,7 +57,7 @@ export const useInterviews = () => {
         },
         onSuccess: (interview, variables) => {
             patchInterviewCaches(queryClient, interview.jobId ?? variables.jobId, (old) => [...old, interview]);
-            toast.success('Interview scheduled successfully!', {
+            toast.success('Interview scheduled', {
                 description: variables.stage,
             });
         },
@@ -85,7 +85,7 @@ export const useInterviews = () => {
             patchInterviewCaches(queryClient, updatedInterview.jobId, (old) =>
                 old.map((interview) => (interview._id === updatedInterview._id ? updatedInterview : interview)),
             );
-            toast.success('Interview updated successfully!', {
+            toast.success('Interview updated', {
                 description: updatedInterview.stage,
             });
         },
@@ -110,7 +110,7 @@ export const useInterviews = () => {
         },
         onSuccess: (_, { id, jobId }) => {
             patchInterviewCaches(queryClient, jobId, (old) => old.filter((interview) => interview._id !== id));
-            toast.success('Interview deleted successfully!');
+            toast.success('Interview deleted');
         },
         onError: () => {
             toast.error('Failed to delete interview', {

@@ -12,13 +12,9 @@ export function filterHrDirectoryContacts(contacts: HrContactRecord[], query: st
 export function filterHrContactsList(
     contacts: HrContactRecord[],
     query: string,
-    companyType?: string,
     shareableFilter?: 'all' | 'shareable' | 'private',
 ): HrContactRecord[] {
     let result = filterHrDirectoryContacts(contacts, query);
-    if (companyType && companyType !== 'all') {
-        result = result.filter((c) => c.companyType === companyType);
-    }
     if (shareableFilter === 'shareable') {
         result = result.filter((c) => c.shareable === true);
     }

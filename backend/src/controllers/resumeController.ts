@@ -35,29 +35,9 @@ function fileDataToBuffer(raw: unknown): Buffer | undefined {
     }
     return undefined;
 }
-const isVercelServerless = process.env.VERCEL === '1';
-const uploadDir = isVercelServerless
-    ? '/tmp/uploads/resumes'
-    : process.env.UPLOAD_DIR || './uploads/resumes';
-if (!isVercelServerless && !fs.existsSync(uploadDir)) {
-    try {
-        fs.mkdirSync(uploadDir, { recursive: true });
-    }
-    catch (error) {
-        console.error('Failed to create upload directory:', error);
-    }
-}
-const diskStorage = multer.diskStorage({
-    destination: (req, file, cb) => {
-        cb(null, uploadDir);
-    },
-    filename: (req, file, cb) => {
-        const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
-        cb(null, `${uniqueSuffix}${path.extname(file.originalname)}`);
-    },
-});
+// Files are only ever kept in the database, where they are encrypted at rest. Nothing is written to disk.
 export const upload = multer({
-    storage: isVercelServerless ? multer.memoryStorage() : diskStorage,
+    storage: multer.memoryStorage(),
     limits: { fileSize: 10 * 1024 * 1024 },
     fileFilter: (req, file, cb) => {
         const allowedTypes = ['.pdf', '.doc', '.docx'];
@@ -72,45 +52,27 @@ export const upload = multer({
 });
 export const uploadResume = async (req: AuthRequest, res: Response) => {
     try {
-        if (!req.file) {
+        if (!req.file || !req.file.buffer) {
             return res.status(400).json({ success: false, error: 'No file uploaded' });
         }
         const displayName = req.body.name || req.file.originalname;
-        if (isVercelServerless && 'buffer' in req.file && req.file.buffer) {
-            const ext = path.extname(req.file.originalname);
-            const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
-            const filename = `${uniqueSuffix}${ext}`;
-            const fileUrl = `/uploads/resumes/${filename}`;
-            const resume = await ResumeVersion.create({
-                userId: req.user._id,
-                name: displayName,
-                fileUrl,
-                fileData: req.file.buffer,
-            });
-            const lean = resume.toObject();
-            delete (lean as {
-                fileData?: Buffer;
-            }).fileData;
-            return res.status(201).json({ success: true, resume: lean });
-        }
+        const ext = path.extname(req.file.originalname);
+        const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
         const resume = await ResumeVersion.create({
             userId: req.user._id,
             name: displayName,
-            fileUrl: `/uploads/resumes/${req.file.filename}`,
+            fileUrl: `/uploads/resumes/${uniqueSuffix}${ext}`,
+            fileData: req.file.buffer,
+            size: req.file.size,
         });
-        res.status(201).json({ success: true, resume });
+        const lean = resume.toObject();
+        delete (lean as { fileData?: Buffer }).fileData;
+        return res.status(201).json({ success: true, resume: lean });
     }
     catch (error: any) {
         res.status(500).json({ success: false, error: error.message });
     }
 };
-function getResumeAbsolutePath(fileUrl: string): string {
-    const relative = fileUrl.replace(/^\//, '');
-    if (process.env.VERCEL === '1') {
-        return path.join('/tmp', relative);
-    }
-    return path.join(process.cwd(), relative);
-}
 const MIME_BY_EXT: Record<string, string> = {
     '.pdf': 'application/pdf',
     '.doc': 'application/msword',
@@ -188,23 +150,11 @@ export const downloadResumeFile = async (req: AuthRequest, res: Response) => {
             sendResumeBufferFromMongo(req, res, buf, resume);
             return;
         }
-        if (isVercelServerless) {
-            return res.status(404).json({
-                success: false,
-                error: 'Resume file is not available on this deployment',
-                hint: 'Upload this resume again from Resume Manager so the PDF is stored in the database (serverless has no persistent disk).',
-            });
-        }
-        const absolutePath = getResumeAbsolutePath(resume.fileUrl);
-        if (!fs.existsSync(absolutePath)) {
-            return res.status(404).json({
-                success: false,
-                error: 'File not found on server',
-                hint: 'If you use serverless hosting, upload this resume again so it can be stored for your account.',
-            });
-        }
-        setResumeFileHeaders(res, resume);
-        return res.sendFile(path.resolve(absolutePath));
+        return res.status(404).json({
+            success: false,
+            error: 'Resume file is not available',
+            hint: 'Upload this resume again from Resume Manager.',
+        });
     }
     catch (error: any) {
         res.status(500).json({ success: false, error: error.message });
@@ -228,12 +178,24 @@ export const deleteResume = async (req: AuthRequest, res: Response) => {
         if (!resume) {
             return res.status(404).json({ success: false, error: 'Resume not found' });
         }
-        const filePath = getResumeAbsolutePath(resume.fileUrl);
-        if (!isVercelServerless && fs.existsSync(filePath)) {
-            fs.unlinkSync(filePath);
-        }
         await ResumeVersion.findByIdAndDelete(id);
         res.json({ success: true, message: 'Resume deleted' });
+    }
+    catch (error: any) {
+        res.status(500).json({ success: false, error: error.message });
+    }
+};
+export const renameResume = async (req: AuthRequest, res: Response) => {
+    try {
+        const name = String(req.body?.name ?? '').trim().slice(0, 120);
+        if (!name) {
+            return res.status(400).json({ success: false, error: 'Name is required' });
+        }
+        const resume = await ResumeVersion.findOneAndUpdate({ _id: req.params.id, userId: req.user._id }, { name }, { new: true }).select('-fileData');
+        if (!resume) {
+            return res.status(404).json({ success: false, error: 'Resume not found' });
+        }
+        res.json({ success: true, resume });
     }
     catch (error: any) {
         res.status(500).json({ success: false, error: error.message });

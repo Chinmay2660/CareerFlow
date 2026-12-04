@@ -12,6 +12,11 @@ const createInterviewSchema = z.object({
     time: z.string().optional(),
     endTime: z.string().optional(),
     notesMarkdown: z.string().optional(),
+    interviewers: z.string().max(300).optional(),
+    meetingLink: z.string().max(500).optional(),
+    location: z.string().max(300).optional(),
+    prepChecklist: z.array(z.object({ text: z.string().min(1).max(300), done: z.boolean().optional() })).max(50).optional(),
+    questions: z.array(z.object({ question: z.string().min(1).max(1000), answer: z.string().max(4000).optional() })).max(100).optional(),
     status: z.enum(['pending', 'completed', 'cancelled']).optional(),
 });
 const updateInterviewSchema = z.object({
@@ -21,6 +26,11 @@ const updateInterviewSchema = z.object({
     time: z.string().optional(),
     endTime: z.string().optional(),
     notesMarkdown: z.string().optional(),
+    interviewers: z.string().max(300).optional(),
+    meetingLink: z.string().max(500).optional(),
+    location: z.string().max(300).optional(),
+    prepChecklist: z.array(z.object({ text: z.string().min(1).max(300), done: z.boolean().optional() })).max(50).optional(),
+    questions: z.array(z.object({ question: z.string().min(1).max(1000), answer: z.string().max(4000).optional() })).max(100).optional(),
     status: z.enum(['pending', 'completed', 'cancelled']).optional(),
 });
 export const createInterview = async (req: AuthRequest, res: Response) => {
@@ -38,6 +48,10 @@ export const createInterview = async (req: AuthRequest, res: Response) => {
             }
             hrContactId = data.hrContactId;
         }
+        if (job.outcome === 'closed') {
+            // Scheduling a new round means the application is active again.
+            await Job.updateOne({ _id: job._id }, { outcome: 'open', closeReason: null });
+        }
         const interview = await InterviewRound.create({
             jobId: data.jobId,
             ...(hrContactId ? { hrContactId } : {}),
@@ -46,6 +60,11 @@ export const createInterview = async (req: AuthRequest, res: Response) => {
             time: data.time,
             endTime: data.endTime,
             notesMarkdown: data.notesMarkdown,
+            interviewers: data.interviewers || undefined,
+            meetingLink: data.meetingLink || undefined,
+            location: data.location || undefined,
+            prepChecklist: data.prepChecklist ?? [],
+            questions: data.questions ?? [],
             status: data.status || 'pending',
         });
         const populated = await InterviewRound.findById(interview._id).populate('hrContactId', 'companyName intermediaryCompanyName hrName phone email companyType noticePeriodLwdNote');
@@ -122,6 +141,11 @@ export const updateInterview = async (req: AuthRequest, res: Response) => {
         if (data.notesMarkdown !== undefined) {
             updateData.notesMarkdown = data.notesMarkdown || undefined;
         }
+        for (const key of ['interviewers', 'meetingLink', 'location'] as const) {
+            if (data[key] !== undefined) updateData[key] = data[key] || undefined;
+        }
+        if (data.prepChecklist !== undefined) updateData.prepChecklist = data.prepChecklist;
+        if (data.questions !== undefined) updateData.questions = data.questions;
         let unsetHrContact = false;
         if (data.hrContactId !== undefined) {
             if (data.hrContactId === '' || data.hrContactId === null) {

@@ -12,6 +12,7 @@ export interface Column {
     title: string;
     order: number;
     color?: string;
+    isOfferStage?: boolean;
     createdAt: string;
 }
 export interface StageHistory {
@@ -34,6 +35,13 @@ export interface HRContact {
     email?: string;
 }
 export type JobSource = 'linkedin' | 'referral' | 'recruiter' | 'company_site' | 'job_board' | 'other';
+export type JobActivityType = 'note' | 'call' | 'email' | 'message' | 'other';
+export interface JobActivity {
+    _id: string;
+    type: JobActivityType;
+    note: string;
+    at: string;
+}
 export interface Job {
     _id: string;
     userId: string;
@@ -43,12 +51,12 @@ export interface Job {
     role: string;
     jobUrl?: string;
     location: string;
-    tags: string[];
     ctcMin?: number;
     ctcMax?: number;
     compensationFixed?: number;
     compensationVariables?: number;
     compensationRSU?: number;
+    expectedCtc?: number | null;
     offeredCtc?: number;
     offeredCompensationFixed?: number;
     offeredCompensationVariables?: number;
@@ -56,49 +64,64 @@ export interface Job {
     resumeVersion?: string;
     notesMarkdown?: string;
     appliedDate?: string;
-    lastWorkingDay?: string;
     nextActionDate?: string;
     jobSource?: JobSource;
+    jobSourceOther?: string;
+    priority?: 'high' | 'medium' | 'low' | '';
+    outcome?: 'open' | 'offer' | 'accepted' | 'closed';
+    deadline?: string | null;
+    offerDeadline?: string | null;
+    jobType?: 'full_time' | 'part_time' | 'contract' | 'internship' | '' | null;
+    currency?: string;
+    payPeriod?: 'yearly' | 'monthly';
+    activity?: JobActivity[];
+    closeReason?: string | null;
     order?: number;
     stageHistory?: StageHistory[];
     hrContacts?: HRContact[];
     createdAt: string;
     updatedAt: string;
 }
-export type HrCompanyType = 'consultancy' | 'third_party_payroll' | 'service_based' | 'product_based';
+export type ContactLogType = 'call' | 'email' | 'message' | 'meeting' | 'note';
+export interface ContactLogEntry {
+    _id: string;
+    type: ContactLogType;
+    note: string;
+    at: string;
+}
 export interface HrContactRecord {
     _id: string;
     userId: string;
     companyName?: string;
+    /** the end client, when the contact is from a consultancy or payroll agency */
+    intermediaryCompanyName?: string;
+    companyType?: string;
     hrName?: string;
     phone?: string;
     phoneNormalized?: string;
     email?: string;
     noticePeriodLwdNote?: string;
-    companyType?: HrCompanyType;
-    intermediaryCompanyName?: string;
     shareable?: boolean;
+    lastContactedAt?: string;
+    nextFollowUpAt?: string;
+    log?: ContactLogEntry[];
     createdAt: string;
     updatedAt: string;
 }
 export interface HrContactBrief {
     _id: string;
     companyName?: string;
-    intermediaryCompanyName?: string;
     hrName?: string;
     phone?: string;
     email?: string;
     noticePeriodLwdNote?: string;
-    companyType?: HrCompanyType;
 }
 export interface PublicHrContactRecord {
     companyName?: string;
-    intermediaryCompanyName?: string;
     hrName?: string;
     phone?: string;
     email?: string;
     noticePeriodLwdNote?: string;
-    companyType?: HrCompanyType;
 }
 export type HrContactShareStatus =
     | { enabled: false }
@@ -112,6 +135,11 @@ export interface InterviewRound {
     time?: string;
     endTime?: string;
     notesMarkdown?: string;
+    interviewers?: string;
+    meetingLink?: string;
+    location?: string;
+    prepChecklist?: Array<{ _id?: string; text: string; done: boolean }>;
+    questions?: Array<{ _id?: string; question: string; answer?: string }>;
     status: 'pending' | 'completed' | 'cancelled';
     createdAt: string;
 }
@@ -120,6 +148,7 @@ export interface ResumeVersion {
     userId: string;
     name: string;
     fileUrl: string;
+    size?: number;
     createdAt: string;
     updatedAt: string;
 }

@@ -6,11 +6,13 @@ const createColumnSchema = z.object({
     title: z.string().min(1),
     order: z.number().optional(),
     color: z.string().optional(),
+    isOfferStage: z.boolean().optional(),
 });
 const updateColumnSchema = z.object({
     title: z.string().min(1).optional(),
     order: z.number().optional(),
     color: z.string().optional(),
+    isOfferStage: z.boolean().optional(),
 });
 export const getColumns = async (req: AuthRequest, res: Response) => {
     try {
@@ -32,6 +34,7 @@ export const createColumn = async (req: AuthRequest, res: Response) => {
             title: data.title,
             order: data.order ?? (maxOrder?.order ?? -1) + 1,
             color: data.color,
+            isOfferStage: data.isOfferStage ?? false,
         });
         res.status(201).json({ success: true, column });
     }

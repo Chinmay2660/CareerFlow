@@ -47,7 +47,7 @@ export const useResumes = () => {
         },
         onSuccess: (resume) => {
             queryClient.setQueryData<ResumeVersion[]>(RESUMES_QUERY_KEY, (old = []) => [...old, resume]);
-            toast.success('Resume uploaded successfully!', {
+            toast.success('Resume uploaded', {
                 description: resume.name,
             });
         },
@@ -68,7 +68,7 @@ export const useResumes = () => {
             queryClient.setQueryData<ResumeVersion[]>(RESUMES_QUERY_KEY, (old = []) =>
                 old.filter((resume) => resume._id !== deletedId),
             );
-            toast.success('Resume deleted successfully!');
+            toast.success('Resume deleted');
         },
         onError: () => {
             toast.error('Failed to delete resume', {
@@ -76,8 +76,20 @@ export const useResumes = () => {
             });
         },
     });
+    const renameMutation = useMutation({
+        mutationFn: async ({ id, name }: { id: string; name: string }) => {
+            const response = await api.put(`/resumes/${id}`, { name });
+            return response.data.resume as ResumeVersion;
+        },
+        onSuccess: (updated) => {
+            queryClient.setQueryData<ResumeVersion[]>(RESUMES_QUERY_KEY, (old = []) =>
+                old.map((resume) => (resume._id === updated._id ? { ...resume, name: updated.name } : resume)));
+        },
+        onError: () => { toast.error('Failed to rename resume', { description: 'Please try again.' }); },
+    });
     return {
         resumes,
+        renameResume: renameMutation.mutate,
         isLoading,
         isUploading: uploadMutation.isPending,
         uploadResume: uploadMutation.mutate,

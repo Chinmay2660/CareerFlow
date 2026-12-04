@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Briefcase, Menu, X, ChevronRight, LayoutDashboard } from 'lucide-react';
 import { Button } from '../ui/button';
 import ThemeToggle from '../ThemeToggle';
-import { ShimmerButton } from '../effects';
+import { GradientButton } from '../effects';
 import { useAuth } from '../../hooks/useAuth';
 interface NavbarProps {
     scrolled: boolean;
@@ -25,15 +25,15 @@ function Navbar({ scrolled, mobileMenuOpen, setMobileMenuOpen }: NavbarProps) {
           <div className="hidden sm:flex items-center gap-3">
             <ThemeToggle />
             {user ? (<Link to="/dashboard">
-                <Button size="sm" className="gap-1.5 bg-gradient-to-r from-teal-500 to-emerald-500 hover:from-teal-600 hover:to-emerald-600 text-white border-0">
+                <GradientButton className="h-9 px-4 text-sm font-medium text-white">
                   <LayoutDashboard className="w-4 h-4"/>
                   Job Board
-                </Button>
+                </GradientButton>
               </Link>) : (<>
                 <Link to="/login">
-                  <ShimmerButton className="h-9 px-4 text-white text-sm font-medium">
+                  <GradientButton className="h-9 px-4 text-white text-sm font-medium">
                     Sign In <ChevronRight className="w-4 h-4 ml-1"/>
-                  </ShimmerButton>
+                  </GradientButton>
                 </Link>
                 <Link to="/login?tab=signup">
                   <Button variant="ghost" size="sm" className="text-slate-600 dark:text-slate-300">Create account</Button>
@@ -56,7 +56,7 @@ function Navbar({ scrolled, mobileMenuOpen, setMobileMenuOpen }: NavbarProps) {
               Job Board
             </Link>) : (<>
               <Link to="/login" onClick={() => setMobileMenuOpen(false)}>
-                <ShimmerButton className="w-full h-11 text-white">Sign In</ShimmerButton>
+                <GradientButton className="w-full h-11 text-white">Sign In</GradientButton>
               </Link>
               <Link to="/login?tab=signup" onClick={() => setMobileMenuOpen(false)} className="block py-2 text-center text-slate-700 dark:text-slate-200 font-medium">Create account</Link>
             </>)}

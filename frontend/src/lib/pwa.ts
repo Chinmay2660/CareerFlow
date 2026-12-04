@@ -1,6 +1,19 @@
 // PWA helpers: service worker registration (production only) and the install prompt.
-import { useEffect, useState } from 'react';
-import { toast } from 'sonner';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+
+// A waiting service worker means a newer deploy is ready; UpdateBanner shows it.
+let waitingWorker: ServiceWorker | null = null;
+let updateRequested = false;
+const listeners = new Set<() => void>();
+const setWaiting = (w: ServiceWorker | null) => { waitingWorker = w; listeners.forEach((l) => l()); };
+export function useUpdateAvailable(): boolean {
+    return useSyncExternalStore((cb) => { listeners.add(cb); return () => { listeners.delete(cb); }; }, () => waitingWorker !== null, () => false);
+}
+/** Activates the waiting worker; the page reloads itself once it takes over. */
+export function applyUpdate(): void {
+    updateRequested = true;
+    waitingWorker?.postMessage({ type: 'SKIP_WAITING' });
+}
 
 export const pwaSupported = () => typeof window !== 'undefined' && 'serviceWorker' in navigator;
 
@@ -19,14 +32,7 @@ export function registerServiceWorker(): void {
         reloading = true;
         window.location.reload();
     });
-    let updateRequested = false;
-    const offerUpdate = (worker: ServiceWorker) => {
-        toast('A new version is available', {
-            id: 'sw-update',
-            duration: Infinity,
-            action: { label: 'Reload', onClick: () => { updateRequested = true; worker.postMessage({ type: 'SKIP_WAITING' }); } },
-        });
-    };
+    const offerUpdate = (worker: ServiceWorker) => setWaiting(worker);
     const register = () => {
         navigator.serviceWorker.register('/sw.js', { scope: '/' }).then((reg) => {
             // already waiting from an earlier visit

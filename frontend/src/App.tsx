@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from './hooks/useAuth';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { AppShellSkeleton, BoardSkeleton, DashboardSkeleton, HrContactsSkeleton, InterviewsSkeleton, MinimalSkeleton, ResumeSkeleton, Splash } from './components/PageSkeletons';
+import UpdateBanner from './components/UpdateBanner';
 import Tooltips from './components/Tooltips';
 import { Skeleton } from './components/ui/skeleton';
 import OfflinePage from './pages/OfflinePage';
@@ -56,6 +57,7 @@ function App() {
     return (<BrowserRouter>
       <Suspense fallback={<Splash />}>
         <Tooltips />
+        <UpdateBanner />
         <Routes>
           <Route path="/" element={
                 <Suspense fallback={<Splash />}>
